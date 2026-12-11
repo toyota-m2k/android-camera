@@ -200,10 +200,10 @@ object Settings {
         override val dayNightMode: NightMode
             get() = NightMode.ofMode(nightModeInt) ?: NightMode.System
 
-        override fun update(themeData: ThemeData?, contrastLevel: ContrastLevel?, dayNightMode: NightMode?) {
-            this.themeName = themeData?.label ?: colorVariationList.defaultTheme.label
-            this.nightModeInt = dayNightMode?.mode ?: NightMode.System.mode
-            this.contrastLevelName = contrastLevel?.name ?: ContrastLevel.System.name
+        override fun update(themeData: ThemeData, contrastLevel: ContrastLevel, dayNightMode: NightMode) {
+            this.themeName = themeData.label
+            this.nightModeInt = dayNightMode.mode
+            this.contrastLevelName = contrastLevel.name
         }
 
         fun applyToActivity(activity: FragmentActivity) {
