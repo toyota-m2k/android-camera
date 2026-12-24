@@ -6,14 +6,15 @@ plugins {
     alias(libs.plugins.devtool.ksp)         // for room compiler
 //    kotlin("plugin.serialization") version "2.3.0"
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.kotlin.compose)
 //    id("com.google.android.gms.oss-licenses-plugin")
 }
 
 configure<ApplicationExtension> {
     namespace = "io.github.toyota32k.secureCamera"
     compileSdk {
-        version = release(37)
-        compileSdkMinor = 1
+        // Compose 1.13 は 37.1 以上を要求する。"compileSdkMinor = 1" は効かず 37.0 のままになるため、minorApiLevel で指定する。
+        version = release(37) { minorApiLevel = 1 }
     }
 
     signingConfigs {
@@ -43,7 +44,7 @@ configure<ApplicationExtension> {
     }
     buildFeatures {
         buildConfig = true
-        viewBinding = true
+        compose = true
     }
     buildTypes {
         release {
@@ -73,15 +74,14 @@ kotlin {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.appcompat)
     implementation(libs.androidx.media3.datasource.okhttp)
-    implementation(libs.material)
     implementation(libs.androidx.activity.ktx)
-    implementation(libs.androidx.constraintlayout)
-    implementation(libs.androidx.gridlayout)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.material3)
+    debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.lifecycle.livedata.ktx)
 //    implementation(libs.androidx.work.runtime)
 //    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.okhttp)
@@ -98,13 +98,11 @@ dependencies {
 
     implementation(libs.android.logger)
     implementation(libs.android.utilities)
-    implementation(libs.android.binding)
-    implementation(libs.android.viewex)
-    implementation(libs.android.dialog)
-    implementation(libs.android.themes)
+    implementation(libs.android.compose.dialog)
+    implementation(libs.android.compose.themes)
     implementation(libs.android.media.processor)
     implementation(libs.android.server)
-    implementation(libs.android.media.player)
+    implementation(libs.android.media.player.compose)
     implementation(libs.android.media.editor)
     implementation(libs.android.worker)
     implementation(libs.zxing.android.embedded)

@@ -23,24 +23,29 @@
         tools:ignore="UnusedAttribute">
         <activity
             android:name=".ServerActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false" />
         <activity
             android:name=".EditorActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false"
             android:screenOrientation="landscape"
             tools:ignore="DiscouragedApi" />
         <activity
             android:name=".PlayerActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false"
             android:screenOrientation="landscape"
             tools:ignore="DiscouragedApi" />
         <activity
             android:name=".CameraActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false"
             android:screenOrientation="landscape"
             tools:ignore="DiscouragedApi" />
         <activity
             android:name=".MainActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

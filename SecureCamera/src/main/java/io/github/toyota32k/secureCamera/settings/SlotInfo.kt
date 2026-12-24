@@ -116,6 +116,11 @@ object SlotSettings {
         logger.debug { "Current slot changed to ${currentSlotIndex.label}" }
     }
 
+    /** 現在のスロットの設定（名前など）を変更したことを、currentSlotFlow に反映する */
+    fun refreshCurrentSlot() {
+        currentSlotFlow.value = get(currentSlotIndex)
+    }
+
     fun resetAll() {
         defaultSlotName = ""
         slot1 = slot1.reset()

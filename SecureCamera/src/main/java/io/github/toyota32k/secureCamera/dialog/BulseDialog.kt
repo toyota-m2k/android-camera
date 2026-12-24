@@ -1,62 +1,96 @@
 package io.github.toyota32k.secureCamera.dialog
 
-import android.os.Bundle
-import android.view.View
-import io.github.toyota32k.binder.checkBinding
-import io.github.toyota32k.binder.clickBinding
-import io.github.toyota32k.binder.command.LiteUnitCommand
-import io.github.toyota32k.binder.command.bindCommand
-import io.github.toyota32k.binder.enableBinding
-import io.github.toyota32k.dialog.UtDialogEx
-import io.github.toyota32k.dialog.task.UtDialogViewModel
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.createViewModel
-import io.github.toyota32k.dialog.task.getActivity
-import io.github.toyota32k.dialog.task.getViewModel
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
+import io.github.toyota32k.compose.dialog.UtComposeDialog
+import io.github.toyota32k.compose.dialog.UtComposeTask
 import io.github.toyota32k.logger.UtLog
-import io.github.toyota32k.secureCamera.databinding.DialogBulseBinding
+import io.github.toyota32k.secureCamera.R
+import io.github.toyota32k.secureCamera.compose.AppColors
+import io.github.toyota32k.secureCamera.compose.LabeledCheckbox
 import io.github.toyota32k.secureCamera.db.MetaDB
 import kotlinx.coroutines.flow.MutableStateFlow
 
-class BulseDialog : UtDialogEx() {
-    class BulseViewModel : UtDialogViewModel() {
-        val logger = UtLog("Bulse", null, BulseViewModel::class.java)
+class BulseDialog(private val viewModel: BulseViewModel) : UtComposeDialog() {
+    class BulseViewModel : ViewModel() {
         val agree = MutableStateFlow(false)
     }
 
-    override fun preCreateBodyView() {
-        leftButtonType = ButtonType.NONE
-        rightButtonType = ButtonType.NONE
+    init {
         noFooter = true
         noHeader = true
         cancellable = true
         gravityOption = GravityOption.CENTER
         widthOption = WidthOption.LIMIT(400)
-        heightOption = HeightOption.COMPACT
+        heightOption = HeightOption.AUTO_SCROLL     // 横向きでもボタンまで届くようにする
+        bodyPadding = PaddingValues(0.dp)
     }
 
-    private val viewModel by lazy { getViewModel<BulseViewModel>() }
-    private lateinit var controls: DialogBulseBinding
-    override fun createBodyView(savedInstanceState: Bundle?, inflater: IViewInflater): View {
-        controls = DialogBulseBinding.inflate(inflater.layoutInflater)
-        binder
-            .clickBinding(controls.buttonReject) {
-                onNegative()
+    @Composable
+    override fun Content() {
+        val agree by viewModel.agree.collectAsState()
+        Column(Modifier.fillMaxWidth().background(Color.Black), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(painterResource(R.drawable.ic_skull), null, Modifier.padding(vertical = 20.dp).size(50.dp), tint = AppColors.skull)
+            Text(
+                stringResource(R.string.msg_confirm),
+                Modifier.padding(20.dp),
+                color = AppColors.warning,
+                fontSize = 30.sp,
+                lineHeight = 36.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            CompositionLocalProvider(LocalContentColor provides Color.White) {
+                LabeledCheckbox(stringResource(R.string.agree_statement), agree, { viewModel.agree.value = it }, Modifier.padding(top = 20.dp))
             }
-            .clickBinding(controls.buttonAccept) {
-                logger.debug { "bulse" }
-                onPositive()
+            Row(
+                Modifier.padding(top = 20.dp).fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
+            ) {
+                Button(onClick = { onNegative() }) { Text(stringResource(R.string.reject)) }
+                OutlinedButton(
+                    onClick = {
+                        logger.debug { "bulse" }
+                        onPositive()
+                    },
+                    enabled = agree,
+                ) { Text(stringResource(R.string.accept)) }
             }
-            .checkBinding(controls.checkAgree, viewModel.agree)
-            .enableBinding(controls.buttonAccept, viewModel.agree)
-        return controls.root
+        }
     }
 
     companion object {
+        private val logger = UtLog("Bulse", null, BulseDialog::class.java)
         fun bulse() {
-            UtImmortalTask.launchTask("Bulse") {
-                createViewModel<BulseViewModel>()
-                if (showDialog(taskName) { BulseDialog()}.status.ok) {
+            UtComposeTask.launch("Bulse") {
+                val vm = createViewModel<BulseViewModel>()
+                if (showDialog(BulseDialog(vm)).status.ok) {
                     MetaDB.bulse()
                 }
             }

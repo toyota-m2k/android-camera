@@ -6,11 +6,26 @@ import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.application
 import androidx.lifecycle.lifecycleScope
@@ -18,17 +33,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import io.github.toyota32k.binder.Binder
-import io.github.toyota32k.binder.VisibilityBinding
-import io.github.toyota32k.binder.observe
-import io.github.toyota32k.binder.visibilityBinding
-import io.github.toyota32k.dialog.UtDialogConfig
-import io.github.toyota32k.dialog.broker.UtActivityBroker
-import io.github.toyota32k.dialog.mortal.UtMortalActivity
-import io.github.toyota32k.dialog.task.IUtImmortalTask
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.getActivity
-import io.github.toyota32k.dialog.task.showOkCancelMessageBox
+import io.github.toyota32k.compose.dialog.UtComposeTask
+import io.github.toyota32k.compose.dialog.showOkCancelMessageBox
 import io.github.toyota32k.lib.media.editor.dialog.SliderPartition
 import io.github.toyota32k.lib.media.editor.dialog.SliderPartitionDialog
 import io.github.toyota32k.lib.media.editor.handler.save.GenericSaveFileHandler
@@ -44,6 +50,8 @@ import io.github.toyota32k.lib.media.editor.model.IVideoSourceInfo
 import io.github.toyota32k.lib.media.editor.model.MaskCoreParams
 import io.github.toyota32k.lib.media.editor.model.MediaEditorModel
 import io.github.toyota32k.lib.media.editor.model.VideoSaveMode
+import io.github.toyota32k.lib.media.editor.view.EditorPlayerView
+import io.github.toyota32k.lib.media.editor.view.rememberEditorZoomState
 import io.github.toyota32k.lib.player.model.IChapter
 import io.github.toyota32k.lib.player.model.IMediaMetadataRetrieverSource
 import io.github.toyota32k.lib.player.model.IMediaSource
@@ -65,7 +73,8 @@ import io.github.toyota32k.media.lib.types.RangeMs
 import io.github.toyota32k.secureCamera.client.NetClient
 import io.github.toyota32k.secureCamera.client.OkHttpInputFile
 import io.github.toyota32k.secureCamera.client.auth.Authentication
-import io.github.toyota32k.secureCamera.databinding.ActivityEditorBinding
+import io.github.toyota32k.secureCamera.compose.AppScreen
+import io.github.toyota32k.secureCamera.compose.SafeGuard
 import io.github.toyota32k.secureCamera.db.ItemEx
 import io.github.toyota32k.secureCamera.db.MetaDB
 import io.github.toyota32k.secureCamera.dialog.DetailMessageDialog
@@ -74,31 +83,30 @@ import io.github.toyota32k.secureCamera.dialog.ReportTextDialog
 import io.github.toyota32k.secureCamera.settings.Settings
 import io.github.toyota32k.secureCamera.settings.SlotSettings
 import io.github.toyota32k.secureCamera.utils.FileUtil.safeDeleteFile
+import io.github.toyota32k.secureCamera.utils.hideSystemBars
 import io.github.toyota32k.secureCamera.utils.setSecureMode
 import io.github.toyota32k.utils.TimeSpan
-import io.github.toyota32k.utils.android.CompatBackKeyDispatcher
 import io.github.toyota32k.utils.android.RefBitmap
 import io.github.toyota32k.utils.android.UtJavaFile
-import io.github.toyota32k.utils.android.hideActionBar
-import io.github.toyota32k.utils.android.hideStatusBar
-import io.github.toyota32k.utils.gesture.UtScaleGestureManager
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
-class EditorActivity : UtMortalActivity() {
+class EditorActivity : ComponentActivity() {
     class EditorViewModel(application: Application) : AndroidViewModel(application), ISourceToInputMediaFile {
         val metaDb = MetaDB[SlotSettings.currentSlotIndex]
         val okhttpDataSource = OkHttpDataSource.Factory(NetClient.motherClient)
@@ -232,6 +240,25 @@ class EditorActivity : UtMortalActivity() {
 
         val finishEditing = MutableStateFlow<ItemEx?>(null)
 
+        enum class LoadingState { LOADING, READY, FAILED }
+        /** 編集対象の読み込み状態 */
+        val loadingState = MutableStateFlow(LoadingState.LOADING)
+        private var loadingStarted = false
+
+        /** 編集対象を読み込む（Activity が作り直されても、読み込むのは 1 回だけ） */
+        fun load(name: String?) {
+            if (loadingStarted) return
+            loadingStarted = true
+            viewModelScope.launch {
+                loadingState.value = try {
+                    if (name != null && loadEditingParams(name)) LoadingState.READY else LoadingState.FAILED
+                } catch (e: Throwable) {
+                    logger.error(e)
+                    LoadingState.FAILED
+                }
+            }
+        }
+
         private fun clearDirty() {
             editorModel.chapterEditorHandler.clearDirty()
         }
@@ -309,7 +336,7 @@ class EditorActivity : UtMortalActivity() {
                     try {
                         val replacingItem = targetItem ?: throw IllegalStateException("no target")
                         val headTime = replacingItem.creationDate
-                        if (result.succeeded && UtImmortalTask.awaitTaskResult("splittingMessageTask") {
+                        if (result.succeeded && UtComposeTask.awaitResult("splittingMessageTask") {
                                 showOkCancelMessageBox(
                                     "Split File",
                                     "Split into $count files.\nAre you sure to replace these files?"
@@ -489,8 +516,16 @@ class EditorActivity : UtMortalActivity() {
         private fun onSnapshot(pos:Long, bitmap: RefBitmap) {
             val source = (playerModel.currentSource.value as? VideoSource)?.item ?: return
 //            if(!source.cloud.isFileInLocal) return
+            // bitmap は誰も参照を保持していないことがあるので、保存が終わるまで参照を保持する
+            bitmap.addRef()
             CoroutineScope(Dispatchers.IO).launch {
-                PlayerActivity.PlayerViewModel.saveSnapshot(metaDb, source.data, pos, bitmap)
+                try {
+                    PlayerActivity.PlayerViewModel.saveSnapshot(metaDb, source.data, pos, bitmap)
+                } catch (e: Throwable) {
+                    logger.error(e)
+                } finally {
+                    bitmap.release()
+                }
             }
         }
 
@@ -544,87 +579,40 @@ class EditorActivity : UtMortalActivity() {
         }
     }
 
-    override val logger = EditorActivity.logger
-    private val binder = Binder()
     private val viewModel by viewModels<EditorViewModel>()
-    private lateinit var controls: ActivityEditorBinding
-
-    // Scale/Scroll
-    private lateinit var gestureManager: UtScaleGestureManager
-    private val compatBackKeyDispatcher = CompatBackKeyDispatcher()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         logger.debug()
-        Settings.Design.applyToActivity(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
-        controls = ActivityEditorBinding.inflate(layoutInflater)
-        setContentView(controls.root)
-        setupWindowInsetsListener(controls.editor, UtDialogConfig.SystemZone.SYSTEM_BARS) // cutout はあえて除けない
-        hideActionBar()
-        hideStatusBar()
-
-        binder.owner(this)
-
-        viewModel.viewModelScope.launch {
-            val name = intent.extras?.getString(KEY_FILE_NAME)
-            if (name==null || !viewModel.loadEditingParams(name)) {
-                UtImmortalTask.launchTask("cannotStartEditingTask") { setResultAndFinish(updated=false) }
-                return@launch
-            }
-
-            binder
-                .visibilityBinding(controls.safeGuard, viewModel.blocking, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-                .observe(viewModel.editorModel.cropHandler.isCroppingNow) {
-                    if (it) {
-                        gestureManager.agent.resetScrollAndScale()
-                    }
-                    enableGestureManager(!it)
-                }
-                .observe(viewModel.finishEditing) { item->
-                    if (item!=null) {
-                        UtImmortalTask.launchTask("finishEditingTask") {
-                            setResultAndFinish( updated=true, item)
-                        }
-                    }
-                }
-
-            controls.editorPlayerView.bindViewModel(viewModel.editorModel, binder)
-        }
-
         window.addFlags(
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON  // スリープしない
               or WindowManager.LayoutParams.FLAG_SECURE)         // タスクマネージャに表示させない、キャプチャー禁止
+        window.hideSystemBars()
 
-
-        gestureManager = UtScaleGestureManager(this.applicationContext, enableDoubleTap = true, controls.editorPlayerView.manipulationTarget, minScale = 1f)
-            .setup(this) {
-                onTap {
-                    viewModel.editorModel.playerModel.togglePlay()
-                }
-                onDoubleTap {
-                    gestureManager.agent.resetScrollAndScale()
-                }
-                onLongTap {
-                    window.setSecureMode()
-                }
+        setContent {
+            AppScreen {
+                BackHandler { setResultAndFinish(updated = false) }
+                EditorScreen(viewModel) { window.setSecureMode() }
             }
+        }
 
-        compatBackKeyDispatcher.register(this) {
-            UtImmortalTask.launchTask("backKeyTask") {
-                setResultAndFinish(updated = false)
-            }
+        viewModel.load(intent.extras?.getString(KEY_FILE_NAME))
+        lifecycleScope.launch {
+            viewModel.loadingState.first { it == EditorViewModel.LoadingState.FAILED }
+            setResultAndFinish(updated = false)
+        }
+        lifecycleScope.launch {
+            val item = viewModel.finishEditing.filterNotNull().first()
+            setResultAndFinish(updated = true, item)
         }
     }
 
-    private fun enableGestureManager(sw:Boolean) {
-        val view = gestureManager.manipulationTarget.parentView
-        if (sw) {
-            gestureManager.gestureInterpreter.attachView(view)
-        } else {
-            gestureManager.gestureInterpreter.detachView(view)
-        }
+    private fun setResultAndFinish(updated:Boolean, item:ItemEx?=null) {
+        setResult(if(updated) RESULT_OK else RESULT_CANCELED, Intent().apply {
+            putExtra(KEY_FILE_NAME, (item?:viewModel.targetItem)?.name ?: this@EditorActivity.intent.extras?.getString(KEY_FILE_NAME) ?: "")
+        })
+        finish()
     }
 
     private fun formatTime(time:Long, duration:Long) : String {
@@ -700,9 +688,7 @@ class EditorActivity : UtMortalActivity() {
                     }
                 } else {
                     logger.error("Incorrect Password")
-                    UtImmortalTask.launchTask("incorrectPasswordTask") {
-                        setResultAndFinish(updated = false)
-                    }
+                    setResultAndFinish(updated = false)
                 }
                 passwordCanceller = null
             }
@@ -720,35 +706,51 @@ class EditorActivity : UtMortalActivity() {
         super.onDestroy()
     }
 
-    class Broker(activity:FragmentActivity) : UtActivityBroker<String,String?>() {
-        init{
-            register(activity)
-        }
-        class Contract:ActivityResultContract<String,String?>() {
-            override fun createIntent(context: Context, input: String): Intent {
-                return Intent(context.applicationContext, EditorActivity::class.java).apply { putExtra(KEY_FILE_NAME, input) }
-            }
-
-            override fun parseResult(resultCode: Int, intent: Intent?): String? {
-                return if(resultCode == RESULT_OK) intent?.getStringExtra(KEY_FILE_NAME) else null
-            }
+    class Contract:ActivityResultContract<String,String?>() {
+        override fun createIntent(context: Context, input: String): Intent {
+            return Intent(context.applicationContext, EditorActivity::class.java).apply { putExtra(KEY_FILE_NAME, input) }
         }
 
-        override val contract: ActivityResultContract<String, String?>
-            get() = Contract()
+        override fun parseResult(resultCode: Int, intent: Intent?): String? {
+            return if(resultCode == RESULT_OK) intent?.getStringExtra(KEY_FILE_NAME) else null
+        }
     }
 
     companion object {
         const val KEY_FILE_NAME = "video_source"
         val logger = UtLog("Editor", null, this::class.java)
+    }
+}
 
-        private suspend fun IUtImmortalTask.setResultAndFinish(updated:Boolean, item:ItemEx?=null) {
-            (getActivity() as? EditorActivity)?.apply {
-                setResult(if(updated) RESULT_OK else RESULT_CANCELED, Intent().apply {
-                    putExtra(KEY_FILE_NAME, (item?:viewModel.targetItem)?.name ?: intent.extras?.getString(KEY_FILE_NAME) ?: "")
-                })
-                finish()
-            }
+@Composable
+private fun EditorScreen(viewModel: EditorActivity.EditorViewModel, onLongPress: () -> Unit) {
+    val editorModel = viewModel.editorModel
+    val zoomState = rememberEditorZoomState()
+    val cropping by editorModel.cropHandler.isCroppingNow.collectAsState(false)
+    val blocking by viewModel.blocking.collectAsState()
+    val loadingState by viewModel.loadingState.collectAsState()
+    LaunchedEffect(cropping) {
+        // 切り抜きは、全体を表示して行う
+        if (cropping) zoomState.reset()
+    }
+    Box(Modifier.fillMaxSize()) {
+        if (loadingState == EditorActivity.EditorViewModel.LoadingState.READY) {
+            EditorPlayerView(
+                editorModel,
+                Modifier.fillMaxSize().systemBarsPadding(), // カットアウトはあえて除けない
+                zoomState = zoomState,
+                playerBackground = MaterialTheme.colorScheme.surfaceBright,
+                panelBackground = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                panelContentColor = MaterialTheme.colorScheme.tertiary,
+                editorButtonColor = MaterialTheme.colorScheme.tertiary,
+                controlPanelPadding = PaddingValues(start = 15.dp, end = 15.dp, bottom = 10.dp),
+                onTap = { editorModel.playerModel.togglePlay() },
+                onDoubleTap = { zoomState.reset() },
+                onLongPress = { onLongPress() },
+            )
+        }
+        if (blocking || loadingState != EditorActivity.EditorViewModel.LoadingState.READY) {
+            SafeGuard()
         }
     }
 }

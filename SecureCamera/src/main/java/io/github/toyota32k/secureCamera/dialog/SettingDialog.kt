@@ -1,50 +1,53 @@
 package io.github.toyota32k.secureCamera.dialog
 
-import android.os.Bundle
-import android.view.View
-import androidx.annotation.IdRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import io.github.toyota32k.binder.IIDValueResolver
-import io.github.toyota32k.binder.VisibilityBinding
-import io.github.toyota32k.binder.checkBinding
-import io.github.toyota32k.binder.command.LiteCommand
-import io.github.toyota32k.binder.command.LiteUnitCommand
-import io.github.toyota32k.binder.command.bindCommand
-import io.github.toyota32k.binder.intBinding
-import io.github.toyota32k.binder.materialRadioButtonGroupBinding
-import io.github.toyota32k.binder.multiVisibilityBinding
-import io.github.toyota32k.binder.observe
-import io.github.toyota32k.binder.sliderBinding
-import io.github.toyota32k.binder.textBinding
-import io.github.toyota32k.binder.visibilityBinding
 import io.github.toyota32k.boodroid.data.ActiveHostTracker
-import io.github.toyota32k.dialog.UtDialogEx
-import io.github.toyota32k.dialog.task.UtDialogViewModel
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.application
-import io.github.toyota32k.dialog.task.createViewModel
-import io.github.toyota32k.dialog.task.getViewModel
+import io.github.toyota32k.compose.dialog.UtComposeDialog
+import io.github.toyota32k.compose.dialog.UtComposeTask
 import io.github.toyota32k.lib.camera.TcAspect
 import io.github.toyota32k.lib.camera.TcImageResolution
 import io.github.toyota32k.lib.camera.TcVideoResolution
 import io.github.toyota32k.logger.UtLog
 import io.github.toyota32k.secureCamera.R
+import io.github.toyota32k.secureCamera.SCApplication
 import io.github.toyota32k.secureCamera.client.TcClient
 import io.github.toyota32k.secureCamera.client.auth.Authentication
-import io.github.toyota32k.secureCamera.databinding.DialogSettingBinding
+import io.github.toyota32k.secureCamera.compose.LabeledSwitch
+import io.github.toyota32k.secureCamera.compose.RepeatIconButton
+import io.github.toyota32k.secureCamera.compose.ToggleGroup
+import io.github.toyota32k.secureCamera.settings.SecureArchiveHost
 import io.github.toyota32k.secureCamera.settings.Settings
-import io.github.toyota32k.utils.IUtPropOwner
-import io.github.toyota32k.utils.gesture.UtClickRepeater
-import io.github.toyota32k.utils.lifecycle.asConstantLiveData
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
+import io.github.toyota32k.secureCamera.utils.appString
+import io.github.toyota32k.secureCamera.utils.awaitTaskCatching
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.Locale
-import kotlin.enums.enumEntries
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
@@ -53,8 +56,8 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
-class SettingDialog : UtDialogEx() {
-    class SettingViewModel : UtDialogViewModel(), IUtPropOwner {
+class SettingDialog(private val viewModel: SettingViewModel) : UtComposeDialog() {
+    class SettingViewModel : ViewModel() {
         companion object {
             const val minNumberOfIncorrectPassword:Int = 2
             const val maxNumberOfIncorrectPassword:Int = 10
@@ -63,71 +66,36 @@ class SettingDialog : UtDialogEx() {
             }
         }
 
-        enum class CameraTapAction(val value:Int, @param:IdRes val selfieId:Int) {
-            NONE(Settings.Camera.TAP_NONE, R.id.radio_selfie_action_none),
-            VIDEO(Settings.Camera.TAP_VIDEO, R.id.radio_selfie_action_video),
-            PHOTO(Settings.Camera.TAP_PHOTO, R.id.radio_selfie_action_photo)
-            ;
-            object Resolver : IIDValueResolver<Int> {
-                override fun id2value(id: Int): Int? {
-                    return enumEntries<CameraTapAction>().find { it.selfieId==id }?.value
-                }
-
-                override fun value2id(v: Int): Int {
-                    return enumEntries<CameraTapAction>().find { it.value==v }?.selfieId ?: NONE.selfieId
-                }
-            }
+        enum class CameraTapAction(val value:Int, @param:StringRes val label:Int) {
+            NONE(Settings.Camera.TAP_NONE, R.string.camera_action_none),
+            PHOTO(Settings.Camera.TAP_PHOTO, R.string.camera_action_photo),
+            VIDEO(Settings.Camera.TAP_VIDEO, R.string.camera_action_video),
         }
 
-        enum class CameraAspect(val aspect:TcAspect, @param:IdRes val btnId:Int) {
-            DEFAULT(TcAspect.Default, R.id.radio_aspect_default),
-            ASPECT_4_3(TcAspect.Ratio4_3, R.id.radio_aspect_4_3),
-            ASPECT_16_9(TcAspect.Ratio16_9, R.id.radio_aspect_16_9)
+        enum class CameraAspect(val aspect:TcAspect, @param:StringRes val label:Int) {
+            DEFAULT(TcAspect.Default, R.string.aspect_default),
+            ASPECT_4_3(TcAspect.Ratio4_3, R.string.aspect_4_3),
+            ASPECT_16_9(TcAspect.Ratio16_9, R.string.aspect_16_9),
             ;
             val value: Int get() = aspect.ratio
-
-            object Resolver : IIDValueResolver<Int> {
-                override fun id2value(id: Int): Int? {
-                    return enumEntries<CameraAspect>().find { it.btnId==id }?.value
-                }
-                override fun value2id(v: Int): Int {
-                    return enumEntries<CameraAspect>().find { it.value == v }?.btnId ?: DEFAULT.btnId
-                }
-            }
-            companion object {
-            }
         }
-        enum class Resolution(val value:Int, @param:IdRes val cameraResolutionButtonId:Int, @param:IdRes val snapshotResolutionButtonId:Int, val wide:TcImageResolution, val narrow:TcImageResolution, val video:TcVideoResolution) {
-            HIGH(0, R.id.radio_resolution_highest, R.id.radio_snapshot_resolution_unlimited, TcImageResolution.HIGHEST, TcImageResolution.HIGHEST, TcVideoResolution.HIGHEST),
-            MIDDLE(1, R.id.radio_resolution_fhd, R.id.radio_snapshot_resolution_fhd, TcImageResolution.FHD, TcImageResolution.UXGA, TcVideoResolution.FHD),
-            LOW(2, R.id.radio_resolution_hd, R.id.radio_snapshot_resolution_hd, TcImageResolution.HD, TcImageResolution.XGA, TcVideoResolution.HD),
+
+        /**
+         * @param label 解像度の名前
+         * @param narrowLabel アスペクト比が 4:3 のときの、解像度の名前
+         */
+        enum class Resolution(val value:Int, @param:StringRes val label:Int, @param:StringRes val narrowLabel:Int, val wide:TcImageResolution, val narrow:TcImageResolution, val video:TcVideoResolution) {
+            HIGH(0, R.string.resolution_highest, R.string.resolution_highest, TcImageResolution.HIGHEST, TcImageResolution.HIGHEST, TcVideoResolution.HIGHEST),
+            MIDDLE(1, R.string.resolution_fhd, R.string.resolution_uxga, TcImageResolution.FHD, TcImageResolution.UXGA, TcVideoResolution.FHD),
+            LOW(2, R.string.resolution_hd, R.string.resolution_xga, TcImageResolution.HD, TcImageResolution.XGA, TcVideoResolution.HD),
             ;
-
-            object CameraResolutionResolver : IIDValueResolver<Int> {
-                override fun id2value(id: Int): Int? {
-                    return enumEntries<Resolution>().find { it.cameraResolutionButtonId==id }?.value
-                }
-                override fun value2id(v: Int): Int {
-                    return enumEntries<Resolution>().find { it.value == v }?.cameraResolutionButtonId ?: HIGH.cameraResolutionButtonId
-                }
-            }
-
-            object SnapshotResolutionResolver : IIDValueResolver<Int> {
-                override fun id2value(id: Int): Int? {
-                    return enumEntries<Resolution>().find { it.snapshotResolutionButtonId==id }?.value
-                }
-                override fun value2id(v: Int): Int {
-                    return enumEntries<Resolution>().find { it.value == v }?.snapshotResolutionButtonId ?: HIGH.snapshotResolutionButtonId
-                }
-            }
 
             companion object {
                 fun fromValue(v:Int):Resolution {
-                    return enumEntries<Resolution>().find { it.value==v } ?: HIGH
+                    return entries.find { it.value==v } ?: HIGH
                 }
             }
         }
-
 
         // span (ms) --> log(span)
         private fun spanToLogSpan(span:Float):Float {
@@ -148,7 +116,6 @@ class SettingDialog : UtDialogEx() {
         }
 
 
-//        val cameraTapAction: MutableStateFlow<Int> = MutableStateFlow(Settings.Camera.tapAction)
         val selfieAction: MutableStateFlow<Int> = MutableStateFlow(Settings.Camera.selfieAction)
         val preferHDR: MutableStateFlow<Boolean> = MutableStateFlow(Settings.Camera.preferHDR)
         val preferQuality: MutableStateFlow<Boolean> = MutableStateFlow(Settings.Camera.preferQuality)
@@ -163,31 +130,17 @@ class SettingDialog : UtDialogEx() {
         val securityNumberOfIncorrectPassword: MutableStateFlow<Int> = MutableStateFlow(Settings.Security.numberOfIncorrectPassword)
         val securityClearAllOnPasswordError = MutableStateFlow(Settings.Security.clearAllOnPasswordError)
 
-        val passwordText: Flow<String> = securityPassword.map { if(it.isBlank()) application.getString(R.string.password_not_set) else application.getString(R.string.password_set) }
-        val allowWrongPasswordText: Flow<String> = securityNumberOfIncorrectPassword.map { application.getString(R.string.max_pwd_error_label).format(Locale.US, clipNumberOfIncorrectPassword(it)) }
-        val skipForwardText = playerSpanOfSkipForward.map { formatSpanLabel(it, application.getString(R.string.skip_forward_by)) }
-        val skipBackwardText = playerSpanOfSkipBackward.map { formatSpanLabel(it,application.getString(R.string.skip_backward_by)) }
-
         val secureArchivePrimaryHost = MutableStateFlow(Settings.SecureArchive.primaryHost)
         val secureArchiveSecondaryHost = MutableStateFlow(Settings.SecureArchive.secondaryHost)
-        val secureArchivePrimaryForDisplay = secureArchivePrimaryHost.map { it?.displayName ?: "(n/a)" }
-        val secureArchiveSecondaryForDisplay = secureArchiveSecondaryHost.map { it?.displayName ?: "(n/a)" }
-
         val deviceName = MutableStateFlow(Settings.SecureArchive.deviceName)
         val port = MutableStateFlow(Settings.Server.myPort)
         val ssl = MutableStateFlow(Settings.Server.ssl)
 
-        val commandNip = LiteCommand(this::updateNip)
-        val commandSkipForward = LiteCommand(this::updateSkipForwardSpan)
-        val commandSkipBackward = LiteCommand(this::updateSkipBackwardSpan)
-        val commandEditAddress = LiteCommand(this::editAddress)
-        val commandDeviceName = LiteUnitCommand(this::editDeviceName)
-
-        private fun updateNip(diff:Int) {
+        fun updateNip(diff:Int) {
             val before = securityNumberOfIncorrectPassword.value
             val after = min(maxNumberOfIncorrectPassword, max(minNumberOfIncorrectPassword, before+diff))
             if(before!=after) {
-                securityNumberOfIncorrectPassword.mutable.value = after
+                securityNumberOfIncorrectPassword.value = after
             }
         }
         private fun updateSpan(currentLogSpan:Float,diff:Float):Float {
@@ -207,16 +160,16 @@ class SettingDialog : UtDialogEx() {
             return spanToLogSpan(span)
         }
 
-        private fun updateSkipForwardSpan(d:Float) {
+        fun updateSkipForwardSpan(d:Float) {
             playerSpanOfSkipForward.value = updateSpan(playerSpanOfSkipForward.value, d)
         }
 
 
-        private fun updateSkipBackwardSpan(d:Float) {
+        fun updateSkipBackwardSpan(d:Float) {
             playerSpanOfSkipBackward.value = updateSpan(playerSpanOfSkipBackward.value, d)
         }
 
-        private fun editAddress(n:Int) {
+        fun editAddress(n:Int) {
             viewModelScope.launch {
                 val saa = if(n==0) secureArchivePrimaryHost else secureArchiveSecondaryHost
                 val result = AddressDialog.show(saa.value, n==0)
@@ -226,7 +179,7 @@ class SettingDialog : UtDialogEx() {
             }
         }
 
-        private fun editDeviceName() {
+        fun editDeviceName() {
             viewModelScope.launch {
                 val name = TextDialog.getText("Device Name", deviceName.value)
                 if(name!=null) {
@@ -235,10 +188,33 @@ class SettingDialog : UtDialogEx() {
             }
         }
 
+        /** パスワードによる保護を切り替える。オンにしたときパスワードが未設定なら、入力してもらう。 */
+        fun setEnablePassword(enable:Boolean) {
+            securityEnablePassword.value = enable
+            if (enable && securityPassword.value.isEmpty()) {
+                viewModelScope.launch {
+                    val pwd = PasswordDialog.newPassword()
+                    if(pwd.isNullOrEmpty()) {
+                        securityEnablePassword.value = false
+                    } else {
+                        securityPassword.value = pwd
+                    }
+                }
+            }
+        }
+
+        fun changePassword() {
+            viewModelScope.launch {
+                val pwd = PasswordDialog.newPassword()
+                if(!pwd.isNullOrEmpty()) {
+                    securityPassword.value = pwd
+                }
+            }
+        }
+
         fun save() {
             val deviceNameChanged = Settings.SecureArchive.deviceName!=deviceName.value
             Settings.apply {
-//                Settings.Camera.tapAction = cameraTapAction.value
                 Settings.Camera.selfieAction = selfieAction.value
                 Settings.Camera.preferHDR = preferHDR.value
                 Settings.Camera.hidePanelOnStart = cameraHidePanelOnStart.value
@@ -260,7 +236,7 @@ class SettingDialog : UtDialogEx() {
             }
             Authentication.resetWithSettings()
             if (deviceNameChanged) {
-                UtImmortalTask.launchTask("saveSettingViewModelTask") {
+                UtComposeTask.launch("saveSettingViewModelTask") {
                     Authentication.connectableHosts().forEach {
                         TcClient.registerOwnerToSecureArchive(it.activeHost)
                     }
@@ -268,7 +244,6 @@ class SettingDialog : UtDialogEx() {
             }
         }
         fun reset() {
-//            cameraTapAction.value = Settings.Camera.DEF_TAP_ACTION
             selfieAction.value = Settings.Camera.DEF_SELFIE_ACTION
             preferHDR.value = Settings.Camera.DEF_PREFER_HDR
             cameraHidePanelOnStart.value = Settings.Camera.DEF_HIDE_PANEL_ON_START
@@ -294,134 +269,196 @@ class SettingDialog : UtDialogEx() {
         }
     }
 
-    override fun preCreateBodyView() {
-        title = context.getString(R.string.system_settings)
+    init {
+        title = appString(R.string.system_settings)
         leftButtonType = ButtonType.CANCEL
         rightButtonType = ButtonType.DONE
         widthOption = WidthOption.LIMIT(500)
         scrollable = true
         cancellable = false
         gravityOption = GravityOption.CENTER
-        heightOption = if(isPhone) {
-            HeightOption.FULL
-        } else {
-            HeightOption.AUTO_SCROLL
-        }
+        val isPhone = SCApplication.instance.resources.configuration.smallestScreenWidthDp < 600
+        heightOption = if(isPhone) HeightOption.FULL else HeightOption.AUTO_SCROLL
     }
 
-    private lateinit var controls:DialogSettingBinding
-    private val viewModel: SettingViewModel by lazy { getViewModel() }
-
-    override fun createBodyView(savedInstanceState: Bundle?, inflater: IViewInflater): View {
-        controls = DialogSettingBinding.inflate(inflater.layoutInflater)
-        controls.sliderSkipForward.setLabelFormatter { viewModel.formatSpanLabel(it) }
-        controls.sliderSkipBackward.setLabelFormatter { viewModel.formatSpanLabel(it) }
-
-        return logger.chronos { controls.root.also { _->
-                binder
-                    .textBinding(controls.passwordText, viewModel.passwordText)
-                    .textBinding(controls.allowWrongPasswordText, viewModel.allowWrongPasswordText)
-                    .textBinding(controls.skipForwardText, viewModel.skipForwardText)
-                    .textBinding(controls.skipBackwardText, viewModel.skipBackwardText)
-                    .textBinding(controls.deviceId, Settings.SecureArchive.clientId.asConstantLiveData())
-                    .intBinding(controls.serverPortText, viewModel.port)
-                    .checkBinding(controls.enableSslCheck, viewModel.ssl)
-                    .checkBinding(controls.enablePasswordCheck, viewModel.securityEnablePassword)
-                    .checkBinding(controls.blockPasswordErrorCheck, viewModel.securityClearAllOnPasswordError)
-                    .checkBinding(controls.hidePanelOnCameraCheck, viewModel.cameraHidePanelOnStart)
-                    .checkBinding(controls.checkPreferQuality, viewModel.preferQuality)
-                    .sliderBinding(controls.sliderSkipForward, viewModel.playerSpanOfSkipForward)
-                    .sliderBinding(controls.sliderSkipBackward, viewModel.playerSpanOfSkipBackward)
-                    .multiVisibilityBinding(arrayOf(controls.passwordGroup, controls.passwordCriteriaGroup), viewModel.securityEnablePassword, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-                    .visibilityBinding(controls.passwordCountGroup, combine(viewModel.securityClearAllOnPasswordError,viewModel.securityEnablePassword) { c,s-> c&&s })
-                    .textBinding(controls.secureArchiveAddressText, viewModel.secureArchivePrimaryForDisplay)
-                    .textBinding(controls.secureArchive2ndAddressText, viewModel.secureArchiveSecondaryForDisplay)
-                    .visibilityBinding(controls.primarySslBadge, viewModel.secureArchivePrimaryHost.map { it?.isHttps==true })
-                    .visibilityBinding(controls.secondarySslBadge, viewModel.secureArchiveSecondaryHost.map { it?.isHttps == true})
-                    .textBinding(controls.deviceName, viewModel.deviceName)
-                    .bindCommand(viewModel.commandNip, controls.allowErrorPlus, +1)
-                    .bindCommand(viewModel.commandNip, controls.allowErrorMinus, -1)
-                    .bindCommand(viewModel.commandSkipBackward, controls.skipBackwardPlus, +100f)
-                    .bindCommand(viewModel.commandSkipBackward, controls.skipBackwardMinus, -100f)
-                    .bindCommand(viewModel.commandSkipForward, controls.skipForwardPlus, +100f)
-                    .bindCommand(viewModel.commandSkipForward, controls.skipForwardMinus, -100f)
-                    .bindCommand(viewModel.commandEditAddress, controls.editSecureArchiveAddressButton, 0)
-                    .bindCommand(viewModel.commandEditAddress, controls.editSecureArchive2ndAddressButton, 1)
-                    .bindCommand(viewModel.commandDeviceName, controls.editDeviceNameButton)
-//                    .materialRadioButtonGroupBinding(controls.radioCameraAction, viewModel.cameraTapAction,
-//                        SettingViewModel.CameraTapAction.TapActionResolver
-//                    )
-                    .materialRadioButtonGroupBinding(controls.radioSelfieAction, viewModel.selfieAction,SettingViewModel.CameraTapAction.Resolver)
-                    .materialRadioButtonGroupBinding(controls.radioAspect, viewModel.cameraAspect, SettingViewModel.CameraAspect.Resolver)
-                    .materialRadioButtonGroupBinding(controls.radioResolution, viewModel.cameraResolution, SettingViewModel.Resolution.CameraResolutionResolver)
-                    .materialRadioButtonGroupBinding(controls.radioSnapshotResolution, viewModel.snapshotResolution, SettingViewModel.Resolution.SnapshotResolutionResolver)
-                    .textBinding(controls.radioResolutionFhd, viewModel.cameraAspect.map { getString(if(it!=TcAspect.Ratio4_3.ratio) R.string.resolution_fhd else R.string.resolution_uxga) })
-                    .textBinding(controls.radioResolutionHd, viewModel.cameraAspect.map { getString(if(it!=TcAspect.Ratio4_3.ratio) R.string.resolution_hd else R.string.resolution_xga) })
-                    .checkBinding(controls.enableHdrCheck, viewModel.preferHDR)
-
-                    .observe(viewModel.securityEnablePassword) {
-                        if(it&&viewModel.securityPassword.value.isEmpty()) {
-                            setPassword()
-                        }
-                    }
-                    .bindCommand(LiteUnitCommand(::changePassword), controls.changePwdButton)
-                    .bindCommand(LiteUnitCommand(::resetAll), controls.resetButton)
-                    .add(UtClickRepeater(controls.skipBackwardMinus))
-                    .add(UtClickRepeater(controls.skipBackwardPlus))
-                    .add(UtClickRepeater(controls.skipForwardMinus))
-                    .add(UtClickRepeater(controls.skipForwardPlus))
-            }
-        }
-    }
-
-    override fun onDialogOpening() {
-        super.onDialogOpening()
-        ActiveHostTracker.stop()
-    }
-
-    override fun onDialogClosed() {
-        super.onDialogClosed()
-        if (Settings.SecureArchive.hasPairedHost) {
-            ActiveHostTracker.start()
-        }
-    }
-
-    private fun resetAll() {
-        viewModel.reset()
-    }
-
-    private fun setPassword() {
-        CoroutineScope(Dispatchers.Main).launch {
-            val pwd = PasswordDialog.newPassword()
-            if(pwd.isNullOrEmpty()) {
-                viewModel.securityEnablePassword.value = false
-            } else {
-                viewModel.securityPassword.value = pwd
-            }
-        }
-    }
-    private fun changePassword() {
-        CoroutineScope(Dispatchers.Main).launch {
-            val pwd = PasswordDialog.newPassword()
-            if(!pwd.isNullOrEmpty()) {
-                viewModel.securityPassword.value = pwd
-            }
-        }
-    }
-
-    override fun onPositive() {
+    override suspend fun confirmToCompletePositive(): Boolean {
         viewModel.save()
-        super.onPositive()
+        return true
     }
-    companion object {
-        val logger = UtLog("Setting", null, this::class.java)
-        suspend fun show() {
-            UtImmortalTask.awaitTask (this::class.java.name) {
-                if(!PasswordDialog.checkPassword("Settings", canceller = null)) {
-                    return@awaitTask
+
+    // region UI
+
+    @Composable
+    override fun Content() {
+        Column(Modifier.fillMaxWidth()) {
+            SecuritySection()
+            CameraSection()
+            PlayerSection()
+            SecureArchiveSection()
+            ServerSection()
+            Button(onClick = viewModel::reset, Modifier.padding(top = 20.dp)) { Text(stringResource(R.string.reset)) }
+        }
+    }
+
+    @Composable
+    private fun SectionTitle(@StringRes title: Int) {
+        Text(stringResource(title), color = MaterialTheme.colorScheme.primary, fontSize = 22.sp)
+    }
+
+    @Composable
+    private fun ItemRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+        Row(modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+    }
+
+    @Composable
+    private fun SwitchItem(@StringRes label: Int, flow: MutableStateFlow<Boolean>, onChange: (Boolean) -> Unit = { flow.value = it }) {
+        val checked by flow.collectAsState()
+        LabeledSwitch(stringResource(label), checked, onChange)
+    }
+
+    @Composable
+    private fun EditButton(description: String, onClick: () -> Unit) {
+        OutlinedIconButton(onClick = onClick, Modifier.size(40.dp)) { Icon(painterResource(R.drawable.ic_edit), description, Modifier.size(24.dp)) }
+    }
+
+    /** 3 つのうちから 1 つを選ぶ項目 */
+    @Composable
+    private fun <T> ChoiceItem(@StringRes label: Int, items: List<T>, selected: T, onSelect: (T) -> Unit, itemLabel: @Composable (T) -> String) {
+        ItemRow {
+            Text(stringResource(label), Modifier.weight(1f))
+            ToggleGroup(items, selected, onSelect, Modifier.padding(start = 10.dp).width(264.dp)) {
+                Text(itemLabel(it), maxLines = 1)
+            }
+        }
+    }
+
+    @Composable
+    private fun SecuritySection() {
+        val enablePassword by viewModel.securityEnablePassword.collectAsState()
+        val clearAll by viewModel.securityClearAllOnPasswordError.collectAsState()
+        val password by viewModel.securityPassword.collectAsState()
+        val nip by viewModel.securityNumberOfIncorrectPassword.collectAsState()
+        SectionTitle(R.string.security_title)
+        SwitchItem(R.string.enable_pwd_label, viewModel.securityEnablePassword, viewModel::setEnablePassword)
+        if (enablePassword) {
+            ItemRow {
+                Text(stringResource(if (password.isBlank()) R.string.password_not_set else R.string.password_set), Modifier.weight(1f))
+                EditButton(stringResource(R.string.change_pwd_label), viewModel::changePassword)
+            }
+            SwitchItem(R.string.block_password_error, viewModel.securityClearAllOnPasswordError)
+            if (clearAll) {
+                ItemRow {
+                    Text(stringResource(R.string.max_pwd_error_label, SettingViewModel.clipNumberOfIncorrectPassword(nip)), Modifier.weight(1f))
+                    OutlinedIconButton(onClick = { viewModel.updateNip(-1) }, Modifier.size(40.dp)) { Icon(painterResource(R.drawable.ic_minus), "-") }
+                    OutlinedIconButton(onClick = { viewModel.updateNip(+1) }, Modifier.size(40.dp)) { Icon(painterResource(R.drawable.ic_plus), "+") }
                 }
-                createViewModel<SettingViewModel>()
-                showDialog(taskName) { SettingDialog() }
+            }
+        }
+    }
+
+    @Composable
+    private fun CameraSection() {
+        val aspect by viewModel.cameraAspect.collectAsState()
+        val resolution by viewModel.cameraResolution.collectAsState()
+        val selfie by viewModel.selfieAction.collectAsState()
+        SectionTitle(R.string.camera_title)
+        SwitchItem(R.string.prefer_quality, viewModel.preferQuality)
+        SwitchItem(R.string.hdr_label, viewModel.preferHDR)
+        ChoiceItem(R.string.aspect, SettingViewModel.CameraAspect.entries, SettingViewModel.CameraAspect.entries.find { it.value == aspect } ?: SettingViewModel.CameraAspect.DEFAULT, { viewModel.cameraAspect.value = it.value }) { stringResource(it.label) }
+        ChoiceItem(R.string.resolution, SettingViewModel.Resolution.entries, SettingViewModel.Resolution.fromValue(resolution), { viewModel.cameraResolution.value = it.value }) {
+            stringResource(if (aspect == TcAspect.Ratio4_3.ratio) it.narrowLabel else it.label).trim()
+        }
+        ChoiceItem(R.string.selfie_label, SettingViewModel.CameraTapAction.entries, SettingViewModel.CameraTapAction.entries.find { it.value == selfie } ?: SettingViewModel.CameraTapAction.NONE, { viewModel.selfieAction.value = it.value }) { stringResource(it.label) }
+        SwitchItem(R.string.hide_panel_on_open_camera, viewModel.cameraHidePanelOnStart)
+    }
+
+    @Composable
+    private fun SkipSpanItem(@StringRes format: Int, flow: MutableStateFlow<Float>, update: (Float) -> Unit) {
+        val span by flow.collectAsState()
+        ItemRow {
+            Text(viewModel.formatSpanLabel(span, stringResource(format)), Modifier.width(180.dp))
+            RepeatIconButton(R.drawable.ic_minus, "-", { update(-100f) })
+            Slider(span, { flow.value = it }, Modifier.weight(1f).padding(horizontal = 8.dp), valueRange = MIN_LOG_SPAN..MAX_LOG_SPAN)
+            RepeatIconButton(R.drawable.ic_plus, "+", { update(+100f) })
+        }
+    }
+
+    @Composable
+    private fun PlayerSection() {
+        val snapshot by viewModel.snapshotResolution.collectAsState()
+        SectionTitle(R.string.player_title)
+        SkipSpanItem(R.string.skip_forward_by, viewModel.playerSpanOfSkipForward, viewModel::updateSkipForwardSpan)
+        SkipSpanItem(R.string.skip_backward_by, viewModel.playerSpanOfSkipBackward, viewModel::updateSkipBackwardSpan)
+        ChoiceItem(R.string.snapshot_resolution, SettingViewModel.Resolution.entries, SettingViewModel.Resolution.fromValue(snapshot), { viewModel.snapshotResolution.value = it.value }) { stringResource(it.label).trim() }
+    }
+
+    @Composable
+    private fun HostItem(@StringRes label: Int, host: SecureArchiveHost?, onEdit: () -> Unit) {
+        ItemRow {
+            Text(stringResource(label))
+            Row(Modifier.weight(1f).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val ssl = host?.isHttps == true
+                Text(host?.displayName ?: "(n/a)", Modifier.weight(1f), textAlign = TextAlign.End)
+                if (ssl) {
+                    Icon(painterResource(R.drawable.ic_locked), stringResource(R.string.enable_ssl), Modifier.padding(start = 4.dp).size(14.dp), tint = MaterialTheme.colorScheme.secondary)
+                }
+            }
+            EditButton(stringResource(label), onEdit)
+        }
+    }
+
+    @Composable
+    private fun SecureArchiveSection() {
+        val deviceName by viewModel.deviceName.collectAsState()
+        val primary by viewModel.secureArchivePrimaryHost.collectAsState()
+        val secondary by viewModel.secureArchiveSecondaryHost.collectAsState()
+        SectionTitle(R.string.sa_title)
+        ItemRow {
+            Text(stringResource(R.string.device_name_title))
+            Text(deviceName, Modifier.weight(1f).padding(end = 8.dp), textAlign = TextAlign.End)
+            EditButton(stringResource(R.string.device_name_title), viewModel::editDeviceName)
+        }
+        ItemRow {
+            Text(stringResource(R.string.device_id_title))
+            Text(Settings.SecureArchive.clientId, Modifier.weight(1f).padding(start = 8.dp, end = 6.dp), textAlign = TextAlign.End)
+        }
+        HostItem(R.string.secure_archive_address, primary) { viewModel.editAddress(0) }
+        HostItem(R.string.secure_archive_2nd_address, secondary) { viewModel.editAddress(1) }
+    }
+
+    @Composable
+    private fun ServerSection() {
+        val port by viewModel.port.collectAsState()
+        SectionTitle(R.string.server)
+        SwitchItem(R.string.enable_ssl, viewModel.ssl)
+        ItemRow {
+            Text(stringResource(R.string.server_port))
+            Text("$port", Modifier.weight(1f).padding(end = 8.dp), textAlign = TextAlign.End)
+            EditButton(stringResource(R.string.server_port)) { /* 変更する処理は、もともと実装されていない */ }
+        }
+    }
+
+    // endregion
+
+    companion object {
+        val logger = UtLog("Setting", null, SettingDialog::class.java)
+        private const val MIN_LOG_SPAN = 2f             // 100 ms
+        private const val MAX_LOG_SPAN = 4.77815125f    // 60000 ms
+
+        suspend fun show() {
+            awaitTaskCatching(SettingDialog::class.java.name, Unit) {
+                if(!PasswordDialog.checkPassword("Settings", canceller = null)) {
+                    return@awaitTaskCatching
+                }
+                val vm = createViewModel<SettingViewModel>()
+                ActiveHostTracker.stop()
+                try {
+                    showDialog(SettingDialog(vm))
+                } finally {
+                    if (Settings.SecureArchive.hasPairedHost) {
+                        ActiveHostTracker.start()
+                    }
+                }
             }
         }
     }

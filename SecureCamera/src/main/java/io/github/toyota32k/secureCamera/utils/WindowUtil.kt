@@ -2,20 +2,27 @@ package io.github.toyota32k.secureCamera.utils
 
 import android.view.Window
 import android.view.WindowManager
-import io.github.toyota32k.dialog.UtRadioSelectionBox
-import io.github.toyota32k.dialog.task.UtImmortalTask
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import io.github.toyota32k.compose.dialog.UtComposeTask
+import io.github.toyota32k.compose.dialog.showRadioSelectionBox
 
 fun Window.setSecureMode() {
     val current = (this.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
-    UtImmortalTask.launchTask("setSecureMode") {
-        val next = showDialog(taskName) { UtRadioSelectionBox.create("Secure Mode", arrayOf("Allow Capture", "Disallow Capture"), if(current) 1 else 0) }.selectedIndex == 1
-        if(current!=next) {
-            if(next) {
-                this@setSecureMode.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            } else {
-                this@setSecureMode.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            }
+    UtComposeTask.launch("setSecureMode") {
+        val index = showRadioSelectionBox("Secure Mode", arrayOf("Allow Capture", "Disallow Capture"), if (current) 1 else 0)
+        // キャンセルされたら（-1）、保護の状態を変えない
+        when (index) {
+            0 -> clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            1 -> addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-        true
+    }
+}
+
+/** ステータスバーとナビゲーションバーを隠す（画面の端からスワイプすると一時的に表示される） */
+fun Window.hideSystemBars() {
+    WindowInsetsControllerCompat(this, decorView).let { controller ->
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 }

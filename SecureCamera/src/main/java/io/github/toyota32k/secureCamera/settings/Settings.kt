@@ -2,20 +2,18 @@ package io.github.toyota32k.secureCamera.settings
 
 import android.app.Application
 import android.os.Build
-import androidx.fragment.app.FragmentActivity
-import io.github.toyota32k.binder.DPDate
+import io.github.toyota32k.compose.themes.BuiltInThemes
+import io.github.toyota32k.compose.themes.ContrastLevel
+import io.github.toyota32k.compose.themes.NightMode
+import io.github.toyota32k.compose.themes.ThemeSettings
 import io.github.toyota32k.lib.camera.TcAspect
-import io.github.toyota32k.lib.themes.BuiltInThemeList
-import io.github.toyota32k.lib.themes.ContrastLevel
-import io.github.toyota32k.lib.themes.IThemeList
-import io.github.toyota32k.lib.themes.IThemeSettings
-import io.github.toyota32k.lib.themes.NightMode
-import io.github.toyota32k.lib.themes.ThemeData
-import io.github.toyota32k.lib.themes.ThemeDelegate
 import io.github.toyota32k.secureCamera.PlayerActivity
 import io.github.toyota32k.secureCamera.client.auth.Authentication
 import io.github.toyota32k.secureCamera.dialog.SettingDialog
+import io.github.toyota32k.secureCamera.utils.DPDate
 import io.github.toyota32k.utils.android.SharedPreferenceDelegate
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.util.UUID
 
 object Settings {
@@ -180,34 +178,33 @@ object Settings {
         val SecureArchiveHost.isPrimary:Boolean get() = primaryHost!=null && primaryHost == this
     }
 
-    object Design : IThemeSettings {
-        override val themeDelegate: ThemeDelegate get() = ThemeDelegate.defaultDelegate
-        override val colorVariationList: IThemeList get() = BuiltInThemeList
+    object Design {
         var themeName:String by spd.pref("Default")
         var contrastLevelName by spd.pref("System")
         var nightModeInt by spd.pref(-1)
+
+        private fun load() = ThemeSettings(
+            theme = BuiltInThemes.of(themeName),
+            contrast = ContrastLevel.of(contrastLevelName),
+            nightMode = NightMode.ofAppCompatMode(nightModeInt))
+
+        private val mutableThemeSettings by lazy { MutableStateFlow(load()) }
+
+        /** 現在のテーマ。変更すると、表示中の画面にすぐに反映される。 */
+        val themeSettings: StateFlow<ThemeSettings> get() = mutableThemeSettings
+
+        fun update(settings: ThemeSettings) {
+            themeName = settings.theme.name
+            contrastLevelName = settings.contrast.name
+            nightModeInt = settings.nightMode.appCompatMode
+            mutableThemeSettings.value = settings
+        }
 
         fun reset() {
             themeName = "Default"
             contrastLevelName = "System"
             nightModeInt = -1
-        }
-
-        override val themeData: ThemeData
-            get() = BuiltInThemeList.themeOf(themeName)
-        override val contrastLevel: ContrastLevel
-            get() = ContrastLevel.parse(contrastLevelName) ?: ContrastLevel.System
-        override val dayNightMode: NightMode
-            get() = NightMode.ofMode(nightModeInt) ?: NightMode.System
-
-        override fun update(themeData: ThemeData, contrastLevel: ContrastLevel, dayNightMode: NightMode) {
-            this.themeName = themeData.label
-            this.nightModeInt = dayNightMode.mode
-            this.contrastLevelName = contrastLevel.name
-        }
-
-        fun applyToActivity(activity: FragmentActivity) {
-            themeDelegate.applyTheme(activity, themeData, contrastLevel, dayNightMode, ThemeDelegate.ApplyMode.IMMEDIATE)
+            mutableThemeSettings.value = load()
         }
     }
 

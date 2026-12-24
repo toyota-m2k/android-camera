@@ -1,19 +1,19 @@
 package io.github.toyota32k.secureCamera.db
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import androidx.core.net.toUri
 import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import io.github.toyota32k.binder.DPDate
-import io.github.toyota32k.dialog.task.UtImmortalTaskManager
 import io.github.toyota32k.lib.player.model.IChapter
 import io.github.toyota32k.lib.player.model.VisibleAreaParams
 import io.github.toyota32k.lib.player.model.chapter.Chapter
 import io.github.toyota32k.logger.UtLog
 import io.github.toyota32k.media.lib.io.HttpInputFile
 import io.github.toyota32k.media.lib.processor.Analyzer
+import io.github.toyota32k.secureCamera.utils.DPDate
 import io.github.toyota32k.secureCamera.PlayerActivity
 import io.github.toyota32k.secureCamera.SCApplication
 import io.github.toyota32k.secureCamera.ScDef
@@ -1172,6 +1172,6 @@ object MetaDB {
         Settings.reset()
 
         // アプリを終了する
-        UtImmortalTaskManager.mortalInstanceSource.getOwnerOrNull()?.asActivity()?.finishAndRemoveTask()
+        application.getSystemService(ActivityManager::class.java)?.appTasks?.forEach { it.finishAndRemoveTask() }
     }
 }

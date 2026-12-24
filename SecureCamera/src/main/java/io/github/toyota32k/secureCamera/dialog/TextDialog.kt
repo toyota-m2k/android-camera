@@ -1,81 +1,84 @@
 package io.github.toyota32k.secureCamera.dialog
 
-import android.os.Bundle
-import android.view.View
-import io.github.toyota32k.binder.BindingMode
-import io.github.toyota32k.binder.VisibilityBinding
-import io.github.toyota32k.binder.editTextBinding
-import io.github.toyota32k.binder.visibilityBinding
-import io.github.toyota32k.dialog.UtDialogEx
-import io.github.toyota32k.dialog.task.UtDialogViewModel
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.createViewModel
-import io.github.toyota32k.dialog.task.getViewModel
-import io.github.toyota32k.secureCamera.R
-import io.github.toyota32k.secureCamera.databinding.DialogTextBinding
-import io.github.toyota32k.utils.lifecycle.ConstantLiveData
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import io.github.toyota32k.secureCamera.utils.awaitTaskCatching
 import kotlinx.coroutines.flow.MutableStateFlow
 
-class TextDialog : UtDialogEx() {
-    class TextViewModel : UtDialogViewModel() {
+/**
+ * 1 行のテキスト（または数値）を入力するダイアログ
+ */
+class TextDialog(private val viewModel: TextViewModel, private val keyboardType: KeyboardType = KeyboardType.Text) : TextInputDialog() {
+    class TextViewModel : ViewModel() {
         val text = MutableStateFlow("")
         var message:String = ""
         var hint:String = ""
         var title:String = "Input Text"
 
-        fun initialize(title:String, initialText:String, hint:String="", message:String="") {
+        fun initialize(title:String, initialText:String, hint:String="", message:String="") = apply {
             this.title = title
             text.value = initialText
             this.hint = hint
             this.message = message
         }
-
-
-        companion object {
-//            fun createBy(task: IUtImmortalTask, title:String, initialText:String, hint:String="", message:String=""): TextViewModel {
-//                return UtImmortalViewModelHelper.createBy(TextViewModel::class.java, task).apply {
-//                    text.value = initialText
-//                    this.title = title
-//                    this.hint = hint
-//                    this.message = message
-//                }
-//            }
-//            fun instanceFor(dialog: TextDialog): TextViewModel {
-//                return UtImmortalViewModelHelper.instanceFor(TextViewModel::class.java, dialog)
-//            }
-        }
     }
-    private val viewModel by lazy { getViewModel<TextViewModel>() }
-    private lateinit var controls: DialogTextBinding
 
-    override fun preCreateBodyView() {
+    init {
         leftButtonType = ButtonType.CANCEL
         rightButtonType = ButtonType.DONE
         gravityOption = GravityOption.CENTER
         widthOption = WidthOption.LIMIT(400)
-        heightOption = HeightOption.COMPACT
-        title = viewModel.title //requireActivity().getString(R.string.secure_archive_address)
-        enableFocusManagement()
-            .setInitialFocus(R.id.text)
+        heightOption = HeightOption.AUTO_SCROLL
+        title = viewModel.title
     }
 
-    override fun createBodyView(savedInstanceState: Bundle?, inflater: IViewInflater): View {
-        controls = DialogTextBinding.inflate(inflater.layoutInflater)
-        return controls.root.also { _ ->
-            binder
-                .editTextBinding(controls.text, viewModel.text, BindingMode.TwoWay)
-                .visibilityBinding(controls.message, ConstantLiveData(viewModel.message.isNotBlank()), hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-            controls.text.hint = viewModel.hint
+    @Composable
+    override fun Content() {
+        val text by viewModel.text.collectAsState()
+        val focusRequester = remember { FocusRequester() }
+        val focusManager = LocalFocusManager.current
+        LaunchedEffect(Unit) { focusRequester.requestFocus() }
+        Column(Modifier.fillMaxWidth().padding(22.dp)) {
+            if (viewModel.message.isNotBlank()) {
+                Text(viewModel.message, Modifier.padding(bottom = 10.dp))
+            }
+            OutlinedTextField(
+                value = text,
+                onValueChange = { v ->
+                    viewModel.text.value = if (keyboardType == KeyboardType.Number) v.filter { it.isDigit() } else v
+                },
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                singleLine = true,
+                placeholder = { Text(viewModel.hint) },
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+            )
         }
     }
 
     companion object {
         suspend fun getText(title:String, initText:String="", hint:String="", message:String="") : String? {
-            return UtImmortalTask.awaitTaskResult(this::class.java.name) {
-                val vm = createViewModel<TextViewModel> { initialize(title, initText, hint, message) }
-                if(showDialog(taskName) { TextDialog() }.status.positive) {
-                    vm.text.value
-                } else null
+            return awaitTaskCatching(TextDialog::class.java.name, null) {
+                val vm = createViewModel<TextViewModel>().initialize(title, initText, hint, message)
+                if (showDialog(TextDialog(vm)).status.positive) vm.text.value else null
             }
         }
     }

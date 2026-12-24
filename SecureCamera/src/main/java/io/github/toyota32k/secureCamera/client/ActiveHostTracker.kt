@@ -2,11 +2,12 @@ package io.github.toyota32k.boodroid.data
 
 import android.Manifest
 import android.os.Build
-import io.github.toyota32k.dialog.UtDialogBase
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.withActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import io.github.toyota32k.compose.dialog.UtComposeTask
+import io.github.toyota32k.compose.dialog.isPermissionGranted
 import io.github.toyota32k.logger.UtLog
 import io.github.toyota32k.secureCamera.MainActivity
+import io.github.toyota32k.secureCamera.SCApplication
 import io.github.toyota32k.secureCamera.client.BooTubeDiscovery
 import io.github.toyota32k.secureCamera.client.NetClient
 import io.github.toyota32k.secureCamera.settings.Settings
@@ -42,18 +43,18 @@ object ActiveHostTracker {
     private var collectorJob: Job? = null
 
     fun start() {
-        UtImmortalTask.launchTask("ActiveHostTracker") {
+        UtComposeTask.launch("ActiveHostTracker") {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-                val permitted = withActivity<MainActivity, Boolean> { activity ->
-                    activity.activityBrokers.permissionBroker.requestPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
-                }
+                val permission = Manifest.permission.ACCESS_LOCAL_NETWORK
+                val permitted = isPermissionGranted(SCApplication.instance, permission)
+                    || launchForResult(ActivityResultContracts.RequestPermission(), permission) { it is MainActivity }
                 if (!permitted) {
-                    UtDialogBase.logger.warn("ACCESS_LOCAL_NETWORK permission denied.")
-                    return@launchTask
+                    logger.warn("ACCESS_LOCAL_NETWORK permission denied.")
+                    return@launch
                 }
             }
 
-            if (discovery != null) return@launchTask
+            if (discovery != null) return@launch
             discovery = BooTubeDiscovery().apply {
                 start()
                 collectorJob = CoroutineScope(Dispatchers.IO).launch {

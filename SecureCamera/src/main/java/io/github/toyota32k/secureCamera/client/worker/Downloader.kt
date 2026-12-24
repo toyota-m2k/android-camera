@@ -87,11 +87,8 @@ class Downloader(context: Context, params: WorkerParameters) : UtTaskWorker(cont
                 val canceller = Canceller()
                 val modeless = showModelessDialog<ProgressDialog.ProgressViewModel>(exclusiveRunner.key(target.slot, target.itemId)) { ProgressDialog() } ?: return error("failed to show modeless dialog")
                 modeless.executeOn { vm->
-                    vm.title.value = "SecureCamera Downloader"
                     vm.message.value = target.name
-                    vm.cancelCommand.bindForever {
-                        canceller.cancel()
-                    }
+                    vm.onCancel { canceller.cancel() }
 
                     try {
                         val request = Request.Builder()

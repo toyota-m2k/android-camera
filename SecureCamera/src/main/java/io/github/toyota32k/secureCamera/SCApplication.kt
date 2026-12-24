@@ -1,17 +1,15 @@
 package io.github.toyota32k.secureCamera
 
-import android.Manifest
 import android.app.Application
-import android.graphics.Rect
-import android.os.Build
 import android.util.Log
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.unit.dp
 import io.github.toyota32k.boodroid.data.ActiveHostTracker
-import io.github.toyota32k.dialog.UtDialog
-import io.github.toyota32k.dialog.UtDialogBase
-import io.github.toyota32k.dialog.UtDialogConfig
-import io.github.toyota32k.dialog.UtStandardString
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.withActivity
+import io.github.toyota32k.compose.dialog.UtComposeDialog
+import io.github.toyota32k.compose.dialog.UtComposeDialogConfig
+import io.github.toyota32k.compose.dialog.UtComposeTask
+import io.github.toyota32k.compose.dialog.UtComposeTaskManager
+import io.github.toyota32k.compose.dialog.UtGuardColor
 import io.github.toyota32k.logger.UtLog
 import io.github.toyota32k.logger.UtLogConfig
 import io.github.toyota32k.secureCamera.settings.Settings
@@ -24,14 +22,12 @@ class SCApplication : Application() {
         val logger = UtLog("SC", null, SCApplication::class.java)
         init {
             UtLogConfig.logLevel = if(BuildConfig.DEBUG) Log.DEBUG else Log.DEBUG
-            UtDialogConfig.solidBackgroundOnPhone = false   // phone の場合も、ダイアログの背景を灰色にしない
-            UtDialogConfig.defaultGuardColorOfCancellableDialog = UtDialog.GuardColor.DIM
-            UtDialogConfig.showInDialogModeAsDefault = false    // dialogモードにすると、ダイアログを表示したときにStatusBarが表示されるため、Player/EditorActivityのサイズが変わって、スクロール位置がリセットされてしまう。
-            UtDialogConfig.dialogMarginOnLandscape = Rect(10,5,10,5)
-            UtDialogConfig.dialogMarginOnPortrait = Rect(5,10,5,10)
-            UtDialogConfig.showDialogImmediately = UtDialogConfig.ShowDialogMode.Commit
-            UtDialogConfig.draggable = true
-            UtDialogConfig.dialogTheme = io.github.toyota32k.dialog.R.style.UtDialogThemeTertiary
+            UtComposeDialogConfig.defaultGuardColorOfCancellableDialog = UtGuardColor.DIM
+            // OVERLAY 以外にすると、ダイアログを表示したときにStatusBarが表示されるため、Player/EditorActivityのサイズが変わって、スクロール位置がリセットされてしまう。
+            UtComposeDialogConfig.displayMode = UtComposeDialog.DisplayMode.OVERLAY
+            UtComposeDialogConfig.dialogMarginOnLandscape = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+            UtComposeDialogConfig.dialogMarginOnPortrait = PaddingValues(horizontal = 5.dp, vertical = 10.dp)
+            UtComposeDialogConfig.draggable = true
         }
     }
 
@@ -43,8 +39,9 @@ class SCApplication : Application() {
         super.onCreate()
         Settings.initialize(this)
         UtLib.initialize(this)
+        UtComposeTaskManager.application = this
 
-        UtImmortalTask.launchTask("ActiveHostTrackerRootTask") {
+        UtComposeTask.launch("ActiveHostTrackerRootTask") {
             if (Settings.SecureArchive.hasPairedHost) {
                 ActiveHostTracker.start()
             }

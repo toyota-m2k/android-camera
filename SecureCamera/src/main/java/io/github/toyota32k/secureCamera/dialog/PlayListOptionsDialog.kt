@@ -1,58 +1,51 @@
 package io.github.toyota32k.secureCamera.dialog
 
-import android.os.Bundle
-import android.view.View
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import io.github.toyota32k.binder.BindingMode
-import io.github.toyota32k.binder.DPDate
-import io.github.toyota32k.binder.VisibilityBinding
-import io.github.toyota32k.binder.checkBinding
-import io.github.toyota32k.binder.clickBinding
-import io.github.toyota32k.binder.command.LiteCommand
-import io.github.toyota32k.binder.command.LiteUnitCommand
-import io.github.toyota32k.binder.command.bindCommand
-import io.github.toyota32k.binder.datePickerBinding
-import io.github.toyota32k.binder.enableBinding
-import io.github.toyota32k.binder.materialRadioButtonGroupBinding
-import io.github.toyota32k.binder.materialToggleButtonGroupBinding
-import io.github.toyota32k.binder.multiVisibilityBinding
-import io.github.toyota32k.binder.textBinding
-import io.github.toyota32k.binder.visibilityBinding
-import io.github.toyota32k.dialog.UtDialogEx
-import io.github.toyota32k.dialog.task.UtDialogViewModel
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.createViewModel
-import io.github.toyota32k.dialog.task.getViewModel
+import io.github.toyota32k.compose.dialog.UtComposeDialog
+import io.github.toyota32k.compose.dialog.UtComposeTask
 import io.github.toyota32k.secureCamera.PlayerActivity
 import io.github.toyota32k.secureCamera.R
-import io.github.toyota32k.secureCamera.databinding.DialogPlaylistOptionsBinding
-import io.github.toyota32k.secureCamera.databinding.DialogPlaylistSettingBinding
+import io.github.toyota32k.secureCamera.compose.InlineDatePicker
+import io.github.toyota32k.secureCamera.compose.LabeledCheckbox
+import io.github.toyota32k.secureCamera.compose.MultiToggleGroup
+import io.github.toyota32k.secureCamera.compose.ToggleGroup
 import io.github.toyota32k.secureCamera.db.Mark
 import io.github.toyota32k.secureCamera.db.Mark.Companion.toBitFlags
 import io.github.toyota32k.secureCamera.db.Rating
 import io.github.toyota32k.secureCamera.db.Rating.Companion.toBitFlags
-import io.github.toyota32k.secureCamera.dialog.PlayListSettingDialog.PlayListSettingViewModel
 import io.github.toyota32k.secureCamera.settings.Settings
-import io.github.toyota32k.utils.IUtPropOwner
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
+import io.github.toyota32k.secureCamera.utils.DPDate
+import io.github.toyota32k.secureCamera.utils.appString
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-import org.checkerframework.checker.units.qual.min
-import kotlin.collections.toTypedArray
-import kotlin.coroutines.coroutineContext
 
-class PlayListOptionsDialog : UtDialogEx() {
-    class PlayListOptionsViewModel : UtDialogViewModel(), IUtPropOwner {
+class PlayListOptionsDialog(private val viewModel: PlayListOptionsViewModel) : UtComposeDialog() {
+    class PlayListOptionsViewModel : ViewModel() {
         enum class EditingMode {
             None, EditingStart, EditingEnd,
         }
@@ -73,20 +66,9 @@ class PlayListOptionsDialog : UtDialogEx() {
         val editingMode = MutableStateFlow(EditingMode.None)
         val cloudTestMode = MutableStateFlow(false)
         val allowDelete = MutableStateFlow(false)
-        val showStartDatePicker: Flow<Boolean> = combine(enableStartDate,editingMode) {enabled,mode-> enabled && mode==EditingMode.EditingStart }
-        val showEndDatePicker: Flow<Boolean> = combine(enableEndDate, editingMode){enabled,mode-> enabled && mode==EditingMode.EditingEnd }
 
-        val commandEditStartDate = LiteUnitCommand {
-            editingMode.value = EditingMode.EditingStart
-        }
-        val commandEditEndDate = LiteUnitCommand {
-            editingMode.value = EditingMode.EditingEnd
-        }
-        val commandDateSelected = LiteCommand<DPDate> {
-            editingMode.value = EditingMode.None
-        }
-        val commandEndEdit = LiteUnitCommand {
-            editingMode.value = EditingMode.None
+        fun toggleEditingMode(mode: EditingMode) {
+            editingMode.value = if (editingMode.value == mode) EditingMode.None else mode
         }
 
         private fun normalizeDateRange() {
@@ -185,69 +167,90 @@ class PlayListOptionsDialog : UtDialogEx() {
 
     }
 
-    lateinit var controls: DialogPlaylistOptionsBinding
-    val viewModel: PlayListOptionsViewModel by lazy { getViewModel() }
-
-    override fun preCreateBodyView() {
+    init {
         leftButtonType = ButtonType.CANCEL
         rightButtonType = ButtonType.DONE
         gravityOption = GravityOption.CENTER
         widthOption = WidthOption.LIMIT(400)
         heightOption = HeightOption.AUTO_SCROLL
-        title = requireActivity().getString(R.string.playlist_option_title)
-        enableFocusManagement()
+        title = appString(R.string.playlist_option_title)
     }
 
-    override fun createBodyView(
-        savedInstanceState: Bundle?,
-        inflater: IViewInflater
-    ): View {
-        controls = DialogPlaylistOptionsBinding.inflate(inflater.layoutInflater)
+    @Composable
+    override fun Content() {
+        val sortKey by viewModel.sortKey.collectAsState()
+        val sortOrder by viewModel.sortOrder.collectAsState()
+        val enableRating by viewModel.enableRatingFilter.collectAsState()
+        val ratings by viewModel.ratingsList.collectAsState()
+        val enableMark by viewModel.enableMarkFilter.collectAsState()
+        val marks by viewModel.marksList.collectAsState()
+        val offline by viewModel.onlyOfflineItems.collectAsState()
+        val unBackedUp by viewModel.onlyUnBackedUpItems.collectAsState()
+        val allowDelete by viewModel.allowDelete.collectAsState()
+        val cloudTestMode by viewModel.cloudTestMode.collectAsState()
 
-        binder
-            .checkBinding(controls.ratingCheck, viewModel.enableRatingFilter, mode= BindingMode.TwoWay)
-            .checkBinding(controls.markCheck, viewModel.enableMarkFilter, mode= BindingMode.TwoWay)
-            .checkBinding(controls.offlineItems, viewModel.onlyOfflineItems)
-            .checkBinding(controls.checkOnlyUnBackupItems, viewModel.onlyUnBackedUpItems)
-            .checkBinding(controls.checkStartDate, viewModel.enableStartDate)
-            .checkBinding(controls.checkEndDate, viewModel.enableEndDate)
-            .checkBinding(controls.checkAllowDelete, viewModel.allowDelete)
-            .checkBinding(controls.checkCloudTestMode, viewModel.cloudTestMode)
-
-            .textBinding(controls.startDateButton, viewModel.startDate.map { it.toString() })
-            .textBinding(controls.endDateButton, viewModel.endDate.map { it.toString() })
-
-            .materialRadioButtonGroupBinding(controls.sortKeySelector, viewModel.sortKey, PlayerActivity.SortOptions.Key.resolver)
-            .materialRadioButtonGroupBinding(controls.sortOrderSelector, viewModel.sortOrder, PlayerActivity.SortOptions.Order.resolver)
-            .materialToggleButtonGroupBinding(controls.ratingSelector, viewModel.ratingsList, Rating.idResolver, mode= BindingMode.TwoWay)
-            .materialToggleButtonGroupBinding(controls.markSelector, viewModel.marksList, Mark.idResolver, mode= BindingMode.TwoWay)
-            .enableBinding(controls.ratingSelector, viewModel.enableRatingFilter)
-            .enableBinding(controls.markSelector, viewModel.enableMarkFilter)
-
-            .datePickerBinding(controls.startDatePicker, viewModel.startDate, selectCommand = viewModel.commandDateSelected)
-            .datePickerBinding(controls.endDatePicker, viewModel.endDate, selectCommand = viewModel.commandDateSelected)
-            .visibilityBinding(controls.startDatePicker, viewModel.showStartDatePicker)
-            .visibilityBinding(controls.endDatePicker, viewModel.showEndDatePicker)
-            .visibilityBinding(controls.datePickerContainer, combine(viewModel.showStartDatePicker,viewModel.showEndDatePicker) {s,b-> s||b}, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-            .enableBinding(controls.startDateButton, viewModel.enableStartDate)
-            .enableBinding(controls.endDateButton, viewModel.enableEndDate)
-
-            .bindCommand(viewModel.commandEditStartDate, controls.startDateButton)
-            .bindCommand(viewModel.commandEditEndDate, controls.endDateButton)
-            .clickBinding(controls.datePickerContainer) {
-                viewModel.commandEndEdit.invoke()
+        Column(Modifier.fillMaxWidth()) {
+            Heading(stringResource(R.string.sort))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.sort_by), Modifier.width(80.dp))
+                ToggleGroup(PlayerActivity.SortOptions.Key.entries, sortKey, { viewModel.sortKey.value = it }, Modifier.weight(1f)) {
+                    Text(stringResource(if (it == PlayerActivity.SortOptions.Key.Date) R.string.sort_by_date else R.string.sort_by_size))
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.sort_order), Modifier.width(80.dp))
+                ToggleGroup(PlayerActivity.SortOptions.Order.entries, sortOrder, { viewModel.sortOrder.value = it }, Modifier.weight(1f)) {
+                    Text(stringResource(if (it == PlayerActivity.SortOptions.Order.Ascend) R.string.sort_ascend else R.string.sort_descend))
+                }
             }
 
-        return controls.root
+            Heading(stringResource(R.string.filter))
+            LabeledCheckbox(stringResource(R.string.rating_label), enableRating, { viewModel.enableRatingFilter.value = it })
+            MultiToggleGroup(Rating.entries, ratings, { viewModel.ratingsList.value = it }, Modifier.fillMaxWidth(), enabled = enableRating) {
+                Icon(painterResource(if (it == Rating.RatingNone) R.drawable.ic_minus else it.icon), it.name)
+            }
+            LabeledCheckbox(stringResource(R.string.mark_label), enableMark, { viewModel.enableMarkFilter.value = it })
+            MultiToggleGroup(Mark.entries, marks, { viewModel.marksList.value = it }, Modifier.fillMaxWidth(), enabled = enableMark) {
+                Icon(painterResource(if (it == Mark.None) R.drawable.ic_minus else it.iconId), it.name)
+            }
+            LabeledCheckbox(stringResource(R.string.offline_items), offline, { viewModel.onlyOfflineItems.value = it })
+            LabeledCheckbox(stringResource(R.string.only_unbacked_up_items), unBackedUp, { viewModel.onlyUnBackedUpItems.value = it })
+            DateItem(stringResource(R.string.start_date), viewModel.enableStartDate, viewModel.startDate, PlayListOptionsViewModel.EditingMode.EditingStart)
+            DateItem(stringResource(R.string.end_date), viewModel.enableEndDate, viewModel.endDate, PlayListOptionsViewModel.EditingMode.EditingEnd)
+
+            Heading(stringResource(R.string.other_options))
+            LabeledCheckbox(stringResource(R.string.allow_delete), allowDelete, { viewModel.allowDelete.value = it })
+            LabeledCheckbox(stringResource(R.string.cloud_test_mode), cloudTestMode, { viewModel.cloudTestMode.value = it })
+        }
+    }
+
+    @Composable
+    private fun Heading(text: String) {
+        Text(text, Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.primary, fontSize = 22.sp)
+    }
+
+    @Composable
+    private fun DateItem(label: String, enableFlow: MutableStateFlow<Boolean>, dateFlow: MutableStateFlow<DPDate>, mode: PlayListOptionsViewModel.EditingMode) {
+        val enabled by enableFlow.collectAsState()
+        val date by dateFlow.collectAsState()
+        val editing by viewModel.editingMode.collectAsState()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            LabeledCheckbox(label, enabled, { enableFlow.value = it })
+            OutlinedButton({ viewModel.toggleEditingMode(mode) }, enabled = enabled) { Text(date.toString()) }
+        }
+        if (enabled && editing == mode) {
+            InlineDatePicker(date, {
+                dateFlow.value = it
+                viewModel.editingMode.value = PlayListOptionsViewModel.EditingMode.None
+            })
+        }
     }
 
     companion object {
         suspend fun show(playerViewModel: PlayerActivity.PlayerViewModel, minDate: DPDate, maxDate: DPDate) {
-            return UtImmortalTask.awaitTaskResult("playListOptionsDialog.show") {
-                val vm = createViewModel<PlayListOptionsDialog.PlayListOptionsViewModel> {
-                    load(playerViewModel, minDate, maxDate)
-                }
-                if (showDialog(taskName) { PlayListOptionsDialog() }.status.ok) {
+            UtComposeTask.awaitResult("playListOptionsDialog.show") {
+                val vm = createViewModel<PlayListOptionsViewModel>().apply { load(playerViewModel, minDate, maxDate) }
+                if (showDialog(PlayListOptionsDialog(vm)).status.ok) {
                     vm.save()
                 } else {
                     // キャンセルされたら元に戻す

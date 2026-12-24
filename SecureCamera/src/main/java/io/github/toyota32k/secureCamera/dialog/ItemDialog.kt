@@ -1,27 +1,40 @@
 package io.github.toyota32k.secureCamera.dialog
 
-import android.os.Bundle
-import android.view.View
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
-import io.github.toyota32k.binder.BindingMode
-import io.github.toyota32k.binder.VisibilityBinding
-import io.github.toyota32k.binder.command.LiteUnitCommand
-import io.github.toyota32k.binder.command.ReliableCommand
-import io.github.toyota32k.binder.command.bindCommand
-import io.github.toyota32k.binder.materialRadioUnSelectableButtonGroupBinding
-import io.github.toyota32k.binder.textBinding
-import io.github.toyota32k.binder.visibilityBinding
-import io.github.toyota32k.dialog.UtDialogEx
-import io.github.toyota32k.dialog.task.UtDialogViewModel
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.getViewModel
-import io.github.toyota32k.dialog.task.showOkCancelMessageBox
+import io.github.toyota32k.compose.dialog.UtComposeDialog
+import io.github.toyota32k.compose.dialog.UtComposeTaskViewModel
+import io.github.toyota32k.compose.dialog.showOkCancelMessageBox
 import io.github.toyota32k.media.lib.io.toAndroidFile
 import io.github.toyota32k.media.lib.processor.Analyzer
+import io.github.toyota32k.secureCamera.R
 import io.github.toyota32k.secureCamera.SCApplication
 import io.github.toyota32k.secureCamera.client.OkHttpInputFile
 import io.github.toyota32k.secureCamera.client.auth.Authentication
-import io.github.toyota32k.secureCamera.databinding.DialogItemBinding
+import io.github.toyota32k.secureCamera.compose.ToggleGroup
 import io.github.toyota32k.secureCamera.db.CloudStatus
 import io.github.toyota32k.secureCamera.db.DBChange
 import io.github.toyota32k.secureCamera.db.ItemEx
@@ -33,12 +46,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
-class ItemDialog : UtDialogEx() {
-    class ItemViewModel : UtDialogViewModel() {
+class ItemDialog(private val viewModel: ItemViewModel) : UtComposeDialog() {
+    class ItemViewModel : UtComposeTaskViewModel() {
         lateinit var item:MutableStateFlow<ItemEx>
         val metaDb = MetaDB[SlotSettings.currentSlotIndex]
         val enableSyncWithSA = SlotSettings.currentSlotFlow.value.sync
@@ -46,7 +58,6 @@ class ItemDialog : UtDialogEx() {
         enum class NextAction {
             None,
             EditItem,
-//            BackupItem,
             PurgeLocal,
             RestoreLocal,
             Repair,
@@ -54,37 +65,8 @@ class ItemDialog : UtDialogEx() {
             Merge,
         }
 
+        /** ダイアログを閉じた後に実行する処理 */
         var nextAction = NextAction.None
-            private set
-        val actionCommand = ReliableCommand<NextAction> { action->
-            nextAction = action
-            completeCommand.invoke()
-        }
-        val backupCommand = LiteUnitCommand {
-            metaDb.backupToCloud(item.value)
-        }
-        val informationCommand = LiteUnitCommand {
-            CoroutineScope(Dispatchers.IO).launch {
-                val item = item.value
-                val inFile = if (item.cloud.isFileInLocal) {
-                    metaDb.fileOf(item).toAndroidFile()
-                } else {
-                    val host = Authentication.authAndMessage() ?: return@launch
-                    OkHttpInputFile(SCApplication.instance, metaDb.urlOf(item, host))
-                }
-                val summary = Analyzer.analyze(inFile)
-                ReportTextDialog.show(item.name, summary.toString())
-            }
-        }
-        val deleteCommand = LiteUnitCommand {
-            UtImmortalTask.launchTask("deleteItemTask") {
-                if (showOkCancelMessageBox("Delete Item", "Are you sure to delete this item?")) {
-                    actionCommand.invoke(NextAction.Delete)
-                }
-            }
-        }
-
-        val completeCommand = LiteUnitCommand()
 
         val rating = MutableStateFlow(Rating.RatingNone)
         val mark = MutableStateFlow(Mark.None)
@@ -114,16 +96,31 @@ class ItemDialog : UtDialogEx() {
             } else false
         }
 
+        fun backup() {
+            metaDb.backupToCloud(item.value)
+        }
+
+        fun showInformation() {
+            CoroutineScope(Dispatchers.IO).launch {
+                val item = item.value
+                val inFile = if (item.cloud.isFileInLocal) {
+                    metaDb.fileOf(item).toAndroidFile()
+                } else {
+                    val host = Authentication.authAndMessage() ?: return@launch
+                    OkHttpInputFile(SCApplication.instance, metaDb.urlOf(item, host))
+                }
+                val summary = Analyzer.analyze(inFile)
+                ReportTextDialog.show(item.name, summary.toString())
+            }
+        }
+
         override fun onCleared() {
             super.onCleared()
             metaDb.close()
         }
     }
 
-    private val viewModel: ItemViewModel by lazy { getViewModel() }
-    private lateinit var controls: DialogItemBinding
-
-    override fun preCreateBodyView() {
+    init {
         draggable = true
         scrollable = true
         widthOption = WidthOption.COMPACT
@@ -134,28 +131,78 @@ class ItemDialog : UtDialogEx() {
         rightButtonType = ButtonType.OK
     }
 
-    override fun createBodyView(savedInstanceState: Bundle?, inflater: IViewInflater): View {
-        controls = DialogItemBinding.inflate(inflater.layoutInflater)
-        binder
-            .textBinding(controls.itemName, viewModel.item.map { it.nameForDisplay})
-//            .visibilityBinding(controls.editVideoButton, ConstantLiveData(viewModel.item.isVideo && viewModel.item.cloud.isFileInLocal), hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-            .visibilityBinding(controls.backupButton, viewModel.item.map { it.cloud == CloudStatus.Local && viewModel.enableSyncWithSA  }, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-            .visibilityBinding(controls.removeLocalButton, viewModel.item.map { it.cloud == CloudStatus.Uploaded }, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-            .visibilityBinding(controls.restoreLocalButton, viewModel.item.map { it.cloud == CloudStatus.Cloud }, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-            .visibilityBinding(controls.repairButton, viewModel.item.map { it.cloud != CloudStatus.Cloud && viewModel.enableSyncWithSA }, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-            .visibilityBinding(controls.buttonMerge, viewModel.item.map { it.isVideo }, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-//            .enableBinding(controls.editVideoButton, viewModel.item.map { !it.isPhoto})
-            .materialRadioUnSelectableButtonGroupBinding(controls.ratingSelector, viewModel.rating, Rating.idResolver, BindingMode.TwoWay)
-            .materialRadioUnSelectableButtonGroupBinding(controls.markSelector, viewModel.mark, Mark.idResolver, BindingMode.TwoWay)
-            .bindCommand(viewModel.actionCommand, controls.editButton, ItemViewModel.NextAction.EditItem)
-            .bindCommand(viewModel.backupCommand, controls.backupButton)
-            .bindCommand(viewModel.actionCommand, controls.removeLocalButton, ItemViewModel.NextAction.PurgeLocal)
-            .bindCommand(viewModel.actionCommand, controls.restoreLocalButton, ItemViewModel.NextAction.RestoreLocal)
-            .bindCommand(viewModel.actionCommand, controls.repairButton, ItemViewModel.NextAction.Repair)
-            .bindCommand(viewModel.actionCommand, controls.buttonMerge, ItemViewModel.NextAction.Merge)
-            .bindCommand(viewModel.informationCommand, controls.buttonInfo)
-            .bindCommand(viewModel.deleteCommand, controls.buttonDelete)
-            .bindCommand(viewModel.completeCommand, ::onPositive)
-        return controls.root
+    private fun closeAndDo(action: ItemViewModel.NextAction) {
+        viewModel.nextAction = action
+        onPositive()
+    }
+
+    private fun delete() {
+        viewModel.launchSubTask {
+            if (showOkCancelMessageBox("Delete Item", "Are you sure to delete this item?")) {
+                closeAndDo(ItemViewModel.NextAction.Delete)
+            }
+        }
+    }
+
+    @Composable
+    override fun Content() {
+        val item by viewModel.item.collectAsState()
+        val rating by viewModel.rating.collectAsState()
+        val mark by viewModel.mark.collectAsState()
+        val sync = viewModel.enableSyncWithSA
+        // 幅は、レーティングの選択ボタンに合わせる
+        Column(Modifier.width(280.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(item.nameForDisplay, Modifier.weight(1f))
+                if (item.isVideo) {
+                    ToolButton(R.drawable.ic_merge, "Merge") { closeAndDo(ItemViewModel.NextAction.Merge) }
+                }
+                ToolButton(R.drawable.ic_information, "Information") { viewModel.showInformation() }
+                ToolButton(R.drawable.ic_trash, "Delete") { delete() }
+            }
+            Text(stringResource(R.string.rating_label), Modifier.padding(top = 10.dp))
+            // 選択中のボタンをもう一度タップすると、選択を解除する
+            ToggleGroup(
+                Rating.entries.filter { it != Rating.RatingNone }, rating,
+                { viewModel.rating.value = if (it == rating) Rating.RatingNone else it },
+            ) { Icon(painterResource(it.icon), it.name) }
+            Text(stringResource(R.string.mark_label), Modifier.padding(top = 10.dp))
+            ToggleGroup(
+                Mark.entries.filter { it != Mark.None }, mark,
+                { viewModel.mark.value = if (it == mark) Mark.None else it },
+                Modifier.align(Alignment.CenterHorizontally),
+            ) { Icon(painterResource(it.iconId), it.name) }
+
+            val center = Modifier.align(Alignment.CenterHorizontally)
+            ActionButton(R.drawable.ic_edit, R.string.edit_video_title, center, 20.dp) { closeAndDo(ItemViewModel.NextAction.EditItem) }
+            if (item.cloud == CloudStatus.Local && sync) {
+                ActionButton(R.drawable.ic_upload, R.string.backup_title, center) { viewModel.backup() }
+            }
+            if (item.cloud == CloudStatus.Uploaded) {
+                ActionButton(R.drawable.ic_wiper, R.string.purge_title, center) { closeAndDo(ItemViewModel.NextAction.PurgeLocal) }
+            }
+            if (item.cloud == CloudStatus.Cloud) {
+                ActionButton(R.drawable.ic_download, R.string.restore_title, center) { closeAndDo(ItemViewModel.NextAction.RestoreLocal) }
+            }
+            if (item.cloud != CloudStatus.Cloud && sync) {
+                ActionButton(R.drawable.ic_repair, R.string.repair_title, center) { closeAndDo(ItemViewModel.NextAction.Repair) }
+            }
+        }
+    }
+
+    @Composable
+    private fun ToolButton(@DrawableRes icon: Int, description: String, onClick: () -> Unit) {
+        IconButton(onClick) {
+            Icon(painterResource(icon), description, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
+    @Composable
+    private fun ActionButton(@DrawableRes icon: Int, @StringRes label: Int, modifier: Modifier, top: Dp = 5.dp, onClick: () -> Unit) {
+        OutlinedButton(onClick, modifier.padding(top = top).widthIn(min = 150.dp)) {
+            Icon(painterResource(icon), null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(stringResource(label))
+        }
     }
 }

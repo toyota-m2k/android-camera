@@ -1,16 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <declare-styleable name="ControlPanel">
-        <attr name="iconColor" format="color"/>
-        <attr name="iconAltColor" format="color"/>
-        <attr name="noRecIconColor" format="color"/>
-        <attr name="recIconColor" format="color"/>
-        <attr name="stopIconColor" format="color"/>
-    </declare-styleable>
-
-<!--    <declare-styleable name="ExoPlayerHost">-->
-<!--        <attr name="playerBackground" format="color"/>-->
-<!--    </declare-styleable>-->
     <declare-styleable name="SettingDialog">
         <attr name="colorDialogSurface" format="color"/>
         <attr name="colorOnDialogSurface" format="color"/>

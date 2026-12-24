@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ランチャーアイコンで使う色 -->
+    <color name="deep_purple_300">#9575CD</color>
+    <color name="blue_gray_50">#ECEFF1</color>
+    <color name="teal_a400">#1DE9B6</color>
+</resources>
