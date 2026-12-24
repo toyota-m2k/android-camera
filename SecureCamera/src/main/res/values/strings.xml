@@ -162,6 +162,7 @@
     <string name="flip_camera">Flip Camera</string>
     <string name="enable_ssl">SSL</string>
     <string name="server_port">PORT</string>
+    <string name="number_out_of_range">Enter a number from %1$d to %2$d.</string>
     <string name="use_https">Use HTTPS</string>
     <string name="extract">Extract</string>
     <string name="sort">Sort</string>

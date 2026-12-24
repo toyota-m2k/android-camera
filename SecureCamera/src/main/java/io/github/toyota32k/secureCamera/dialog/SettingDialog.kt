@@ -188,6 +188,15 @@ class SettingDialog(private val viewModel: SettingViewModel) : UtComposeDialog()
             }
         }
 
+        fun editPort() {
+            viewModelScope.launch {
+                val value = NumberDialog.getNumber("Port", port.value, range = MIN_PORT..MAX_PORT)
+                if(value!=null) {
+                    port.value = value
+                }
+            }
+        }
+
         /** パスワードによる保護を切り替える。オンにしたときパスワードが未設定なら、入力してもらう。 */
         fun setEnablePassword(enable:Boolean) {
             securityEnablePassword.value = enable
@@ -226,6 +235,10 @@ class SettingDialog(private val viewModel: SettingViewModel) : UtComposeDialog()
                 Settings.Player.snapshotResolution = Resolution.fromValue(snapshotResolution.value)
                 Settings.Security.enablePassword = securityEnablePassword.value
                 Settings.Security.password = securityPassword.value
+                if (securityClearAllOnPasswordError.value && !Settings.Security.clearAllOnPasswordError) {
+                    // 以前の失敗が残っていると、すぐに全消去されてしまうので、オンにしたときは 0 から数える
+                    Settings.Security.incorrectCount = 0
+                }
                 Settings.Security.clearAllOnPasswordError = securityClearAllOnPasswordError.value
                 Settings.Security.numberOfIncorrectPassword = securityNumberOfIncorrectPassword.value
                 Settings.SecureArchive.primaryHost = secureArchivePrimaryHost.value
@@ -434,7 +447,7 @@ class SettingDialog(private val viewModel: SettingViewModel) : UtComposeDialog()
         ItemRow {
             Text(stringResource(R.string.server_port))
             Text("$port", Modifier.weight(1f).padding(end = 8.dp), textAlign = TextAlign.End)
-            EditButton(stringResource(R.string.server_port)) { /* 変更する処理は、もともと実装されていない */ }
+            EditButton(stringResource(R.string.server_port)) { viewModel.editPort() }
         }
     }
 
@@ -442,6 +455,8 @@ class SettingDialog(private val viewModel: SettingViewModel) : UtComposeDialog()
 
     companion object {
         val logger = UtLog("Setting", null, SettingDialog::class.java)
+        private const val MIN_PORT = 1024               // これより小さいポートは、アプリでは使えない
+        private const val MAX_PORT = 65535
         private const val MIN_LOG_SPAN = 2f             // 100 ms
         private const val MAX_LOG_SPAN = 4.77815125f    // 60000 ms
 

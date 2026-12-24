@@ -32,8 +32,18 @@ class TextDialog(private val viewModel: TextViewModel, private val keyboardType:
         var message:String = ""
         var hint:String = ""
         var title:String = "Input Text"
+        val error = MutableStateFlow<String?>(null)
+        private var validator:((String)->String?)? = null
 
-        fun initialize(title:String, initialText:String, hint:String="", message:String="") = apply {
+        /** 入力値を確認して、問題があれば error に表示する。@return true: 問題なし */
+        fun validate():Boolean {
+            error.value = validator?.invoke(text.value)
+            return error.value == null
+        }
+
+        /** @param validator 入力値を確認し、問題があればエラーメッセージを、なければ null を返す */
+        fun initialize(title:String, initialText:String, hint:String="", message:String="", validator:((String)->String?)?=null) = apply {
+            this.validator = validator
             this.title = title
             text.value = initialText
             this.hint = hint
@@ -50,9 +60,12 @@ class TextDialog(private val viewModel: TextViewModel, private val keyboardType:
         title = viewModel.title
     }
 
+    override suspend fun confirmToCompletePositive(): Boolean = viewModel.validate()
+
     @Composable
     override fun Content() {
         val text by viewModel.text.collectAsState()
+        val error by viewModel.error.collectAsState()
         val focusRequester = remember { FocusRequester() }
         val focusManager = LocalFocusManager.current
         LaunchedEffect(Unit) { focusRequester.requestFocus() }
@@ -63,11 +76,14 @@ class TextDialog(private val viewModel: TextViewModel, private val keyboardType:
             OutlinedTextField(
                 value = text,
                 onValueChange = { v ->
+                    viewModel.error.value = null
                     viewModel.text.value = if (keyboardType == KeyboardType.Number) v.filter { it.isDigit() } else v
                 },
                 modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                 singleLine = true,
                 placeholder = { Text(viewModel.hint) },
+                isError = error != null,
+                supportingText = error?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
             )

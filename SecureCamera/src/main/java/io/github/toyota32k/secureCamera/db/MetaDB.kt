@@ -839,7 +839,7 @@ class ScDB(val slotIndex:SlotIndex) : AutoCloseable {
      */
     private suspend fun updateCloud(data:MetaData, cloud: Int):MetaData {
         return withContext(Dispatchers.IO) {
-            MetaData(data.id, data.name, data.group, data.mark, data.type, data.date, data.size, data.duration,data.rating,cloud).apply {
+            MetaData.modifiedEntry(data, cloud = cloud).apply {
                 db.metaDataTable().update(this)
                 DBChange.update(data.id)
             }
@@ -1157,6 +1157,8 @@ object MetaDB {
     fun bulse() {
         // メディアファイルを削除
         deleteAllFilesInDir(application.filesDir)
+        // 作業用のファイル（FileUtil.safeOverwrite() が復元できずに残したバックアップなど）を削除
+        deleteAllFilesInDir(application.cacheDir)
         // 開いているDBがあれば強制的に閉じる
         cache.values.forEach {
             it.forceClose()

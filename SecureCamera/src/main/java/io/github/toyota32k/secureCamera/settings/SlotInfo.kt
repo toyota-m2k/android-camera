@@ -36,7 +36,7 @@ data class SlotInfo(val index: SlotIndex, val slotName: String?, val inUse: Bool
         get() = index == SlotIndex.DEFAULT
 
     val safeSlotName:String get() {
-        return slotName ?: when(index) {
+        return slotName?.takeIf { it.isNotBlank() } ?: when(index) {
             SlotIndex.DEFAULT -> "Default"
             SlotIndex.SLOT1 -> "Slot-1"
             SlotIndex.SLOT2 -> "Slot-2"
@@ -51,11 +51,6 @@ data class SlotInfo(val index: SlotIndex, val slotName: String?, val inUse: Bool
     }
     fun reset(): SlotInfo {
         return SlotInfo(index, index.label, false, false, false)
-    }
-
-
-    companion object {
-        val Default = SlotInfo(SlotIndex.DEFAULT, null, true, true, true)
     }
 }
 
@@ -85,7 +80,7 @@ object SlotSettings {
 
     operator fun get(index: SlotIndex): SlotInfo {
         return when(index) {
-            SlotIndex.DEFAULT -> SlotInfo.Default
+            SlotIndex.DEFAULT -> defaultSlot
             SlotIndex.SLOT1 -> slot1
             SlotIndex.SLOT2 -> slot2
             SlotIndex.SLOT3 -> slot3
@@ -128,5 +123,6 @@ object SlotSettings {
         slot3 = slot3.reset()
         slot4 = slot4.reset()
         setCurrentSlot(SlotIndex.DEFAULT)
+        refreshCurrentSlot()
     }
 }

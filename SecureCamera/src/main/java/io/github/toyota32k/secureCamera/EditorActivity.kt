@@ -34,6 +34,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import io.github.toyota32k.compose.dialog.UtComposeTask
+import io.github.toyota32k.compose.dialog.showConfirmMessageBox
 import io.github.toyota32k.compose.dialog.showOkCancelMessageBox
 import io.github.toyota32k.lib.media.editor.dialog.SliderPartition
 import io.github.toyota32k.lib.media.editor.dialog.SliderPartitionDialog
@@ -82,17 +83,19 @@ import io.github.toyota32k.secureCamera.dialog.PasswordDialog
 import io.github.toyota32k.secureCamera.dialog.ReportTextDialog
 import io.github.toyota32k.secureCamera.settings.Settings
 import io.github.toyota32k.secureCamera.settings.SlotSettings
-import io.github.toyota32k.secureCamera.utils.FileUtil.safeDeleteFile
+import io.github.toyota32k.secureCamera.utils.FileUtil
 import io.github.toyota32k.secureCamera.utils.hideSystemBars
 import io.github.toyota32k.secureCamera.utils.setSecureMode
 import io.github.toyota32k.utils.TimeSpan
 import io.github.toyota32k.utils.android.RefBitmap
 import io.github.toyota32k.utils.android.UtJavaFile
 import java.io.File
+import java.io.IOException
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -196,45 +199,19 @@ class EditorActivity : ComponentActivity() {
             return getInputMediaFile(source.uri)
         }
 
-        fun safeOverwrite(srcFile: File, dstFile:File):Boolean {
-            if (!dstFile.exists()) {
-                // 出力ファイルが存在しなければ、単なるリネームでok
-                return try {
-                    srcFile.renameTo(dstFile)
-                    true
-                } catch(e: Throwable) {
-                    logger.error(e, "cannot overwrite by rename")
-                    false
-                }
+        /**
+         * 編集結果のファイルを保存する。失敗したときは例外を投げる（元のファイルは変更されない）。
+         */
+        private fun overwriteOrThrow(srcFile: File, dstFile: File) {
+            if (!FileUtil.safeOverwrite(srcFile, dstFile, application.cacheDir)) {
+                throw IOException("Cannot save the video file. The original file is left unchanged.")
             }
-            // dstをバックアップ
-            val bakFile = File(application.cacheDir ?: throw java.lang.IllegalStateException("no cacheDir"), "tc-backup").apply { safeDeleteFile(this) }
-            try {
-                dstFile.renameTo(bakFile)
-            } catch (e:Throwable) {
-                logger.error(e, "cannot backup")
-                return false
-            }
-            safeDeleteFile(dstFile) // すでに存在しないはずだが念のため
+        }
 
-            // src を dstにリネーム
-            try {
-                srcFile.renameTo(dstFile)
-                return true
-            } catch(e:Throwable) {
-                logger.error(e, "cannot rename")
-                try {
-                    // リネームに失敗したらコピーも試す
-                    srcFile.copyTo(dstFile)
-                    return true
-                } catch (e:Throwable) {
-                    // リネームもコピーも失敗したら、backup ファイルから復元する。
-                    logger.error(e, "cannot copy")
-                    bakFile.renameTo(dstFile)
-                    return false
-                }
-            } finally {
-                safeDeleteFile(bakFile)
+        private suspend fun showSaveError(e: Throwable) {
+            logger.error(e)
+            UtComposeTask.awaitResult("saveErrorMessageTask") {
+                showConfirmMessageBox("Error", e.message?.takeIf { it.isNotBlank() } ?: "Cannot save the video file. (${e.javaClass.simpleName})")
             }
         }
 
@@ -266,25 +243,26 @@ class EditorActivity : ComponentActivity() {
         private suspend fun replaceVideoFile(outFile: UtJavaFile, replacingItem:ItemEx, newChapterList:List<IChapter>) {
             val targetFile = metaDb.fileOf(replacingItem)
             val newFile = outFile.path
-            if (safeOverwrite(newFile, targetFile)) {
-                // onPause で、saveChapterされないようダーティフラグをクリアしておく
-                clearDirty()
+            overwriteOrThrow(newFile, targetFile)
+            // onPause で、saveChapterされないようダーティフラグをクリアしておく
+            clearDirty()
 
-                // DBを更新
-                finishEditing.value = metaDb.updateFile(replacingItem, newChapterList)
-                logger.debug("overwritten.")
-            } else {
-                logger.error("cannot overwrite")
-            }
+            // DBを更新
+            finishEditing.value = metaDb.updateFile(replacingItem, newChapterList)
+            logger.debug("overwritten.")
         }
 
-        private suspend fun addVideoFileAt(pos:Long, headTime:Long, outFile: UtJavaFile, newChapterList:List<IChapter>) {
+        /** @return 追加したファイルの名前 */
+        private suspend fun addVideoFileAt(pos:Long, headTime:Long, outFile: UtJavaFile, newChapterList:List<IChapter>):String {
             val date = headTime + pos
             val file = metaDb.createVideoFile(Date(date))
-            safeOverwrite(outFile.path, file)
-            val newItem = metaDb.register(file.name)!!
+            overwriteOrThrow(outFile.path, file)
+            val newItem = metaDb.register(file.name) ?: run {
+                FileUtil.safeDeleteFile(file)
+                throw IOException("Cannot register the video file.")
+            }
             metaDb.setChaptersFor(newItem, newChapterList)
-
+            return file.name
         }
 
         suspend fun onVideoSaved(result:ISaveResult) {
@@ -322,6 +300,8 @@ class EditorActivity : ComponentActivity() {
                                 addVideoFileAt(pos, headTime, outFile, newChapterList)
                             }
                         }
+                    } catch(e: IOException) {
+                        showSaveError(e)
                     } finally {
                         outFile.safeDelete()
                     }
@@ -342,41 +322,38 @@ class EditorActivity : ComponentActivity() {
                                     "Split into $count files.\nAre you sure to replace these files?"
                                 )
                             }) {
-                            var firstItem: ItemEx? = null
-                            for (i in 0 until count) {
-                                val r = result.results[i]
-                                val output = (r.outputFile as AndroidFile).utFile as UtJavaFile
-                                val (name, file) = if (i == 0) {
-                                    // 先頭は上書き
-                                    replacingItem.name to metaDb.fileOf(replacingItem)
-                                } else {
-                                    val pos = files[r.outputFile]
-                                        ?: throw IllegalStateException("no position")
-                                    val date = headTime + pos
-                                    val file = metaDb.createVideoFile(Date(date))
-                                    file.name to file
+                            fun outputOf(index: Int) = (result.results[index].outputFile as AndroidFile).utFile as UtJavaFile
+                            fun chaptersOf(index: Int): List<IChapter> {
+                                val soughtMap = result.results[index].soughtMap ?: throw IllegalStateException("no sought map")
+                                return editorModel.chapterEditorHandler.correctChapterList(soughtMap)
+                            }
+                            // 元のファイルを上書きするとやり直せないので、２つ目以降を先に追加し、先頭は最後に上書きする。
+                            // 途中で失敗したら、追加したファイルを削除して、分割前の状態に戻す。
+                            val added = mutableListOf<String>()
+                            val firstItem = try {
+                                for (i in 1 until count) {
+                                    val pos = files[result.results[i].outputFile] ?: throw IllegalStateException("no position")
+                                    added += addVideoFileAt(pos, headTime, outputOf(i), chaptersOf(i))
                                 }
-                                safeOverwrite(output.path, file)
-                                val soughtMap =
-                                    r.soughtMap ?: throw IllegalStateException("no sought map")
-                                val newChapterList =
-                                    editorModel.chapterEditorHandler.correctChapterList(soughtMap)
-
-                                if (firstItem == null) {
-                                    // 先頭アイテムはリプレース
-                                    firstItem = metaDb.updateFile(replacingItem, newChapterList)
-                                } else {
-                                    val newItem = metaDb.register(name)!!
-                                    metaDb.setChaptersFor(newItem, newChapterList)
+                                val chapters = chaptersOf(0)
+                                overwriteOrThrow(outputOf(0).path, metaDb.fileOf(replacingItem))
+                                added.clear()   // 元のファイルを上書きしたら、もう戻さない
+                                metaDb.updateFile(replacingItem, chapters)
+                            } catch(e: Throwable) {
+                                for (name in added) {
+                                    metaDb.itemExOf(name)?.let { metaDb.deleteFile(it) }
                                 }
+                                throw e
                             }
                             // onPause で、saveChapterされないようダーティフラグをクリアしておく
                             clearDirty()
                             // 先頭itemを選択した状態でエディタを終了
                             finishEditing.value = firstItem
                         }
+                    } catch(e: CancellationException) {
+                        throw e
                     } catch(e: Throwable) {
-                        logger.error(e)
+                        showSaveError(e)
                     } finally {
                         for (f in files.keys) {
                             f.safeDelete()

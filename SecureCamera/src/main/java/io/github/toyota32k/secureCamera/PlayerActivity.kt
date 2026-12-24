@@ -129,6 +129,7 @@ import io.github.toyota32k.utils.android.RefBitmapHolder
 import io.github.toyota32k.utils.android.UtFitter
 import io.github.toyota32k.utils.gesture.Direction
 import java.io.File
+import java.io.IOException
 import java.util.Date
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
@@ -865,13 +866,12 @@ class PlayerActivity : ComponentActivity() {
 
             suspend fun replaceVideoFile(outFile: File, replacingItem:ItemEx, newChapterList:List<IChapter>) {
                 val targetFile = metaDb.fileOf(replacingItem)
-                if (FileUtil.safeOverwrite(application, outFile, targetFile)) {
-                    // DBを更新
-                    metaDb.updateFile(replacingItem, newChapterList)
-                    logger.debug("overwritten.")
-                } else {
-                    logger.error("cannot overwrite")
+                if (!FileUtil.safeOverwrite(outFile, targetFile, application.cacheDir)) {
+                    throw IOException("Cannot overwrite the video file. The original files are left unchanged.")
                 }
+                // DBを更新
+                metaDb.updateFile(replacingItem, newChapterList)
+                logger.debug("overwritten.")
             }
 
             if (items.size<2) return
@@ -914,7 +914,7 @@ class PlayerActivity : ComponentActivity() {
                                     }
                                 }
                                 replaceVideoFile(tempFile, items.first(), newChapters.chapters)
-                                // それ以外のファイルは削除する
+                                // それ以外のファイルは削除する（置き換えに失敗したら例外が投げられ、ここには来ない）
                                 items.drop(1).forEach { metaDb.deleteFile(it) }
                             } else {
                                 throw exception ?: CancellationException()
@@ -922,11 +922,11 @@ class PlayerActivity : ComponentActivity() {
                         }
                         null
                     } catch(e:Throwable) {
-                        if (e !is CancellationException) {
-                            logger.error(e)
+                        if (e is CancellationException) {
                             null
                         } else {
-                            e.message ?: "error on merging files"
+                            logger.error(e)
+                            e.message?.takeIf { it.isNotBlank() } ?: "Cannot merge the video files. (${e.javaClass.simpleName})"
                         }
                     } finally {
                         sink.complete()

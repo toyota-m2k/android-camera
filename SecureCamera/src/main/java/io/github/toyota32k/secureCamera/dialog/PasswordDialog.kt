@@ -233,7 +233,8 @@ class PasswordDialog(private val viewModel: PasswordViewModel) : TextInputDialog
         }
 
         var msg = appString(R.string.password_incorrect)
-        if(Settings.Security.numberOfIncorrectPassword >1) {
+        // 失敗を数えて全消去するのは、「Clear All on Wrong Password」がオンのときだけ
+        if(Settings.Security.clearAllOnPasswordError && Settings.Security.numberOfIncorrectPassword >1) {
             Settings.Security.incorrectCount++
             if(Settings.Security.incorrectCount >= Settings.Security.numberOfIncorrectPassword) {
                 // Blocked
