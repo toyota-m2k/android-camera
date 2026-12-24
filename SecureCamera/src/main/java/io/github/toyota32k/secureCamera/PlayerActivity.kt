@@ -636,16 +636,20 @@ class PlayerActivity : UtMortalActivity() {
             }
 
             fun updateCurrentPhoto(photoBitmap: RefBitmap) {
-                photoBitmap.use { bitmap ->
-                    CoroutineScope(Dispatchers.IO).launch {
+                // 保存が終わる前に呼び出し元が release() しても recycle() されないよう、launch する前に参照を確保する
+                photoBitmap.addRef()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
                         val item = currentItem.value ?: return@launch
                         currentItem.value = null
                         val file = metaDb.fileOf(item)
                         file.outputStream().use {
-                            bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it)
+                            photoBitmap.bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it)
                             it.flush()
                         }
                         metaDb.updateFile(item, null)
+                    } finally {
+                        photoBitmap.release()
                     }
                 }
             }
