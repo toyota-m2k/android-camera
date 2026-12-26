@@ -1,3 +1,4 @@
+import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.dsl.ApplicationExtension
 import java.util.Properties
 
@@ -10,6 +11,14 @@ plugins {
 //    id("com.google.android.gms.oss-licenses-plugin")
 }
 
+// 日本語を含むパスも読めるよう、UTF-8 として読み込む
+val localProperties = Properties().apply {
+    val localPropertiesFile = rootProject.file("local.properties")
+    if (localPropertiesFile.exists()) {
+        localPropertiesFile.reader(Charsets.UTF_8).use { load(it) }
+    }
+}
+
 configure<ApplicationExtension> {
     namespace = "io.github.toyota32k.secureCamera"
     compileSdk {
@@ -18,14 +27,8 @@ configure<ApplicationExtension> {
     }
 
     signingConfigs {
-        val properties = Properties()
-        val localPropertiesFile = rootProject.file("local.properties")
-        if (localPropertiesFile.exists()) {
-            localPropertiesFile.inputStream().use { properties.load(it) }
-        }
-
-        val keyStorePath: String = properties.getProperty("key_store_path") ?: ""
-        val password: String = properties.getProperty("key_password") ?: ""
+        val keyStorePath: String = localProperties.getProperty("key_store_path") ?: ""
+        val password: String = localProperties.getProperty("key_password") ?: ""
 
         create("release") {
             storeFile = file(keyStorePath)
@@ -64,6 +67,39 @@ configure<ApplicationExtension> {
         resources {
             excludes += "META-INF/LICENSE.md"
             excludes += "META-INF/NOTICE.md"
+        }
+    }
+}
+
+// release APK のファイル名を "secureCamera-<versionName>-<versionCode>.apk" にする
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set(
+                output.versionName.zip(output.versionCode) { name, code -> "secureCamera-$name-$code.apk" }
+            )
+        }
+
+        // local.properties に apk_path があれば、assembleRelease の後に APK をそこへコピーする
+        val apkPath = localProperties.getProperty("apk_path")?.trim()
+        if (!apkPath.isNullOrEmpty()) {
+            val copyReleaseApk = tasks.register("copyReleaseApk") {
+                val apkDir = variant.artifacts.get(SingleArtifact.APK)
+                val apkLoader = variant.artifacts.getBuiltArtifactsLoader()
+                val destDir = File(apkPath)
+                inputs.dir(apkDir)
+                doLast {
+                    if (!destDir.isDirectory) {
+                        throw GradleException("apk_path のフォルダが見つかりません: $destDir")
+                    }
+                    apkLoader.load(apkDir.get())!!.elements.forEach {
+                        val apk = File(it.outputFile)
+                        val dest = apk.copyTo(destDir.resolve(apk.name), overwrite = true)
+                        logger.lifecycle("APK をコピーしました: $dest")
+                    }
+                }
+            }
+            tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy(copyReleaseApk) }
         }
     }
 }
@@ -116,3 +152,5 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }
+
+// .\gradlew.bat :secureCamera:assembleRelease
