@@ -3,7 +3,7 @@ package io.github.toyota32k.secureCamera.client.worker
 import android.content.Context
 import androidx.work.Data
 import androidx.work.WorkerParameters
-import io.github.toyota32k.dialog.UtDialog.ParentVisibilityOption
+import io.github.toyota32k.compose.dialog.UtComposeDialog.ParentVisibilityOption
 import io.github.toyota32k.logger.UtLog
 import io.github.toyota32k.secureCamera.client.Canceller
 import io.github.toyota32k.secureCamera.client.NetClient.executeAsync
@@ -78,11 +78,8 @@ class Uploader(context: Context, params: WorkerParameters) : UtTaskWorker(contex
 
                 // プログレスダイアログ（モードレスダイアログ）上でアップロードを実行
                 modeless.executeOn { vm->
-                    vm.title.value = "SecureCamera Uploader"
                     vm.message.value = target.name
-                    vm.cancelCommand.bindForever {
-                        canceller.cancel()
-                    }
+                    vm.onCancel { canceller.cancel() }
                     try {
                         val body = ProgressRequestBody(file.asRequestBody(contentType.toMediaType())) { current, total ->
                             if (total > 0) {

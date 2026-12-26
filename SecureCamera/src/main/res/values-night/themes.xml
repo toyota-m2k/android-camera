@@ -1,0 +1,4 @@
+<resources>
+    <!-- 画面の配色は Compose で行う。ここでは、Compose が描画を始めるまでの背景だけを決める。 -->
+    <style name="DynamicTheme" parent="android:Theme.Material.NoActionBar" />
+</resources>

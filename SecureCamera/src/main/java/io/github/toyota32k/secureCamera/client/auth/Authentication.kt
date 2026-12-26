@@ -1,7 +1,7 @@
 package io.github.toyota32k.secureCamera.client.auth
 
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.showConfirmMessageBox
+import io.github.toyota32k.compose.dialog.UtComposeTask
+import io.github.toyota32k.compose.dialog.showConfirmMessageBox
 import io.github.toyota32k.secureCamera.settings.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +43,7 @@ object Authentication {
         suspend fun message():Boolean {
             if (error) {
                 mutex.withLock {
-                    UtImmortalTask.awaitTaskResult("authenticateAndMessage") {
+                    UtComposeTask.awaitResult("authenticateAndMessage") {
                         showConfirmMessageBox(null, msg)
                         true
                     }

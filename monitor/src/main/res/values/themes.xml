@@ -1,5 +1,4 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Theme.Camera" parent="Theme.Material3.DynamicColors.Light.NoActionBar">
-    </style>
+<resources>
+    <!-- 画面の配色は Compose で行う。ここでは、Compose が描画を始めるまでの背景だけを決める。 -->
+    <style name="Theme.Camera" parent="android:Theme.Material.Light.NoActionBar" />
 </resources>

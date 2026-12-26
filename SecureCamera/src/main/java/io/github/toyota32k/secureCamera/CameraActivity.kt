@@ -7,41 +7,70 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.KeyEvent
-import android.view.MotionEvent
+import android.view.ViewGroup
 import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.camera.core.Camera
 import androidx.camera.core.ExperimentalZeroShutterLag
 import androidx.camera.view.PreviewView
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
-import io.github.toyota32k.binder.Binder
-import io.github.toyota32k.binder.BindingMode
-import io.github.toyota32k.binder.BoolConvert
-import io.github.toyota32k.binder.VisibilityBinding
-import io.github.toyota32k.binder.anim.VisibilityAnimation
-import io.github.toyota32k.binder.clickBinding
-import io.github.toyota32k.binder.command.LiteCommand
-import io.github.toyota32k.binder.command.LiteUnitCommand
-import io.github.toyota32k.binder.command.bindCommand
-import io.github.toyota32k.binder.headlessNonnullBinding
-import io.github.toyota32k.binder.multiEnableBinding
-import io.github.toyota32k.binder.multiVisibilityBinding
-import io.github.toyota32k.binder.sliderBinding
-import io.github.toyota32k.binder.visibilityBinding
-import io.github.toyota32k.dialog.UtDialogConfig
-import io.github.toyota32k.dialog.broker.UtMultiPermissionsBroker
-import io.github.toyota32k.dialog.mortal.UtMortalActivity
-import io.github.toyota32k.dialog.task.UtImmortalTaskManager
+import io.github.toyota32k.compose.dialog.UtComposeTask
+import io.github.toyota32k.compose.dialog.requestPermissions
 import io.github.toyota32k.lib.camera.TcAspect
 import io.github.toyota32k.lib.camera.TcCamera
-import io.github.toyota32k.lib.camera.TcFacing
 import io.github.toyota32k.lib.camera.TcCameraManager
 import io.github.toyota32k.lib.camera.TcCameraManipulator
+import io.github.toyota32k.lib.camera.TcFacing
 import io.github.toyota32k.lib.camera.gesture.ICameraGestureOwner
 import io.github.toyota32k.lib.camera.usecase.ITcUseCase
 import io.github.toyota32k.lib.camera.usecase.TcImageCapture
@@ -51,32 +80,26 @@ import io.github.toyota32k.secureCamera.ScDef.PHOTO_EXTENSION
 import io.github.toyota32k.secureCamera.ScDef.PHOTO_PREFIX
 import io.github.toyota32k.secureCamera.ScDef.VIDEO_EXTENSION
 import io.github.toyota32k.secureCamera.ScDef.VIDEO_PREFIX
-import io.github.toyota32k.secureCamera.databinding.ActivityCameraBinding
+import io.github.toyota32k.secureCamera.compose.AppScreen
 import io.github.toyota32k.secureCamera.db.MetaDB
 import io.github.toyota32k.secureCamera.db.ScDB
 import io.github.toyota32k.secureCamera.dialog.SettingDialog
 import io.github.toyota32k.secureCamera.settings.Settings
 import io.github.toyota32k.secureCamera.settings.SlotSettings
-import io.github.toyota32k.secureCamera.utils.onViewSizeChanged
+import io.github.toyota32k.secureCamera.utils.hideSystemBars
 import io.github.toyota32k.secureCamera.utils.setSecureMode
-import io.github.toyota32k.utils.android.dp
-import io.github.toyota32k.utils.android.hideActionBar
-import io.github.toyota32k.utils.android.hideStatusBar
-import io.github.toyota32k.utils.android.setLayoutSize
 import io.github.toyota32k.utils.gesture.Direction
-import io.github.toyota32k.utils.lifecycle.disposableObserve
+import java.io.File
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.io.File
-import kotlin.math.roundToInt
 
-class CameraActivity : UtMortalActivity(), ICameraGestureOwner {
-    override val logger = UtLog("CAMERA")
+class CameraActivity : ComponentActivity(), ICameraGestureOwner {
+    private val logger = UtLog("CAMERA")
     class CameraViewModel(application: Application) : AndroidViewModel(application) {
         val cameraManager: TcCameraManager by lazy { TcCameraManager.initialize(application) }
         val metaDb : ScDB = MetaDB[SlotSettings.currentSlotIndex]
@@ -149,8 +172,6 @@ class CameraActivity : UtMortalActivity(), ICameraGestureOwner {
         }
 
         val pictureTakingStatus = MutableStateFlow(false)
-        val takePictureCommand = LiteUnitCommand()
-
         fun takePicture(logger:UtLog) {
             viewModelScope.launch {
                 pictureTakingStatus.value = true
@@ -179,7 +200,7 @@ class CameraActivity : UtMortalActivity(), ICameraGestureOwner {
         }
 
         @SuppressLint("MissingPermission")
-        val takeVideoCommand = LiteUnitCommand {
+        fun takeVideo() {
             val recording = when (recordingState.value) {
                 TcVideoCapture.RecordingState.NONE -> {
                     val file = newVideoFile()
@@ -214,7 +235,7 @@ class CameraActivity : UtMortalActivity(), ICameraGestureOwner {
                 }
             }
         }
-        val finalizeVideoCommand = LiteUnitCommand {
+        fun finalizeVideo() {
             if(recordingState.value != TcVideoCapture.RecordingState.NONE) {
                 videoCapture.stop()
             }
@@ -223,120 +244,27 @@ class CameraActivity : UtMortalActivity(), ICameraGestureOwner {
         val exposureCompensationAvailable = MutableStateFlow(false)
         val exposureCompensationIndex = MutableStateFlow(0f)
         val showExposureSlider = MutableStateFlow(false)
-        val commandExposure = LiteCommand<Float>()
         var exposureMin = 0f
         var exposureMax = 0f
-    }
 
-    private val viewModel by viewModels<CameraViewModel>()
-    private val permissionsBroker = UtMultiPermissionsBroker().apply { register(this@CameraActivity) }
-    private val cameraManager: TcCameraManager get() = viewModel.cameraManager
-    private var currentCamera: TcCamera? = null
-    private val binder = Binder()
-    private val exposeBinder = Binder()
-    private val cameraManipulator : TcCameraManipulator by lazy { TcCameraManipulator(this, TcCameraManipulator.FocusActionBy.Tap, rapidTap = true) }
+        /** フォーカスを合わせた位置（PreviewView 内の座標）。合わせるたびに新しいインスタンスになる */
+        class FocusPoint(val x: Float, val y: Float)
+        val focusPoint = MutableStateFlow<FocusPoint?>(null)
 
-    private lateinit var controls: ActivityCameraBinding
+        /** カメラの権限が与えられ、TcCameraManager の準備ができた */
+        val cameraPrepared = MutableStateFlow(false)
 
-    private lateinit var focusIndicatorAnimation: VisibilityAnimation
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        Settings.Design.applyToActivity(this)
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-
-//        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-//        setTheme(R.style.Theme_TryCamera_M3_DynamicColor_NoActionBar)
-//        setTheme(R.style.Theme_TryCamera_M3_Cherry_NoActionBar)
-
-        controls = ActivityCameraBinding.inflate(layoutInflater)
-        setContentView(controls.root)
-        setupWindowInsetsListener(controls.root, UtDialogConfig.SystemZone.SYSTEM_BARS) // cutout はあえて除けない
-//        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.camera)) { v, insets ->
-//            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-//            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
-//            insets
-//        }
-
-        hideActionBar()
-        hideStatusBar()
-
-//        controls.previewView.apply {
-//            isClickable = true
-//            isLongClickable = true
-//        }
-
-        val torchCommand = LiteCommand<Boolean> {
-            cameraManager.torch.put(it)
-        }
-        binder
-            .owner(this)
-            .headlessNonnullBinding(viewModel.frontCameraSelected) { changeCamera(it) }
-            .visibilityBinding(controls.controlPanel, viewModel.showControlPanel)
-            .visibilityBinding(controls.miniRecIndicator, combine(viewModel.showControlPanel,viewModel.recordingState) {panel,rec-> !panel && rec==TcVideoCapture.RecordingState.STARTED}, boolConvert = BoolConvert.Straight, VisibilityBinding.HiddenMode.HideByGone)
-            .visibilityBinding(controls.miniShutterIndicator, viewModel.pictureTakingStatus, boolConvert = BoolConvert.Straight, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-            .visibilityBinding(controls.flipCameraButton, viewModel.recordingState.map { it==TcVideoCapture.RecordingState.NONE}, boolConvert = BoolConvert.Straight, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-//            .multiVisibilityBinding(arrayOf(controls.flipCameraButton, controls.closeButton), combine(viewModel.fullControlPanel,viewModel.recordingState) {full,state-> full && state== TcVideoCapture.RecordingState.NONE}, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-//            .visibilityBinding(controls.expandButton, combine(viewModel.fullControlPanel,viewModel.recordingState) {full, state-> !full && state== TcVideoCapture.RecordingState.NONE}, BoolConvert.Straight, VisibilityBinding.HiddenMode.HideByGone)
-//            .visibilityBinding(controls.collapseButton, combine(viewModel.fullControlPanel,viewModel.recordingState) {full, state-> full && state== TcVideoCapture.RecordingState.NONE}, BoolConvert.Straight, VisibilityBinding.HiddenMode.HideByGone)
-            .visibilityBinding(controls.videoRecButton, viewModel.recordingState.map { it == TcVideoCapture.RecordingState.NONE }, BoolConvert.Straight, VisibilityBinding.HiddenMode.HideByGone)
-            .visibilityBinding(controls.videoStopButton, viewModel.recordingState.map { it != TcVideoCapture.RecordingState.NONE}, BoolConvert.Straight, VisibilityBinding.HiddenMode.HideByGone)
-            .visibilityBinding(controls.videoPauseButton, viewModel.recordingState.map { it == TcVideoCapture.RecordingState.STARTED }, BoolConvert.Straight, VisibilityBinding.HiddenMode.HideByGone)
-            .visibilityBinding(controls.videoResumeButton, viewModel.recordingState.map { it == TcVideoCapture.RecordingState.PAUSING }, BoolConvert.Straight, VisibilityBinding.HiddenMode.HideByGone)
-//            .bindCommand(viewModel.expandPanelCommand, controls.expandButton, true)
-//            .bindCommand(viewModel.expandPanelCommand, controls.collapseButton, false)
-//            .bindCommand(viewModel.showPanelCommand, controls.closeButton, false)
-            .visibilityBinding(controls.lampOnButton, cameraManager.torch.isTouchOn, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-            .visibilityBinding(controls.lampOffButton, cameraManager.torch.isTouchOn, boolConvert = BoolConvert.Inverse, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-            .multiEnableBinding(arrayOf(controls.lampOnButton,controls.lampOffButton), cameraManager.torch.isTorchAvailable, alphaOnDisabled = 0.2f)
-            .bindCommand(viewModel.takePictureCommand, controls.photoButton) { takePicture() }
-            .bindCommand(viewModel.takeVideoCommand, controls.videoRecButton, controls.videoPauseButton, controls.videoResumeButton)
-            .bindCommand(viewModel.finalizeVideoCommand, controls.videoStopButton)
-            .bindCommand(LiteUnitCommand(this::toggleCamera), controls.flipCameraButton)
-            .bindCommand(torchCommand, controls.lampOnButton, false)
-            .bindCommand(torchCommand, controls.lampOffButton, true)
-            .clickBinding(controls.exposureButton) { showExposureSlider() }
-            .clickBinding(controls.sliderGuardView) { hideExposureSlider() }
-            .multiVisibilityBinding(arrayOf(controls.exposurePanel, controls.sliderGuardView), viewModel.showExposureSlider, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-            .add(exposeBinder)
-            .apply {
-                val aspect = Settings.Camera.aspect
-                if (aspect != TcAspect.Default) {
-                    onViewSizeChanged(controls.root) { width, height ->
-                        val parentWidth = width // - controls.root.paddingLeft - controls.root.paddingRight
-                        val parentHeight = height //  - controls.root.paddingTop - controls.root.paddingBottom
-                        when (aspect) {
-                            TcAspect.Ratio4_3 -> adjustPreviewViewSize(parentWidth, parentHeight, 4, 3)
-                            TcAspect.Ratio16_9 -> adjustPreviewViewSize(parentWidth, parentHeight, 16, 9)
-                            else -> {}
-                        }
-                    }
+        /**
+         * カメラの権限を要求し、TcCameraManager を準備する。
+         */
+        fun prepareCamera(logger: UtLog) {
+            if (cameraPrepared.value) return
+            UtComposeTask.launch("CameraActivity.prepareCamera") {
+                val permitted = requestPermissions {
+                    add(Manifest.permission.CAMERA)
+                    add(Manifest.permission.RECORD_AUDIO)
                 }
-            }
-
-
-//        cameraGestureManager = CameraGestureManager.Builder()
-//            .enableFocusGesture()
-//            .enableZoomGesture()
-//            .longTapCustomAction {
-//                viewModel.showControlPanel.value = !viewModel.showControlPanel.value
-//                true
-//            }
-//            .build(this)
-
-        window.addFlags(
-            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-            WindowManager.LayoutParams.FLAG_SECURE)
-
-        focusIndicatorAnimation = VisibilityAnimation(300).apply {
-            addView(controls.focusIndicator)
-        }
-
-        gestureScope.launch {
-            if(permissionsBroker.Request()
-                    .add(Manifest.permission.CAMERA)
-                    .add(Manifest.permission.RECORD_AUDIO)
-                    .execute()) {
+                if (!permitted) return@launch
                 cameraManager.prepare()
 
                 logger.debug("Supported Qualities ------------------------------------")
@@ -354,80 +282,66 @@ class CameraActivity : UtMortalActivity(), ICameraGestureOwner {
                 cameraManager.cameraExtensions.capabilitiesOf(TcFacing.BACK).forEach {
                     logger.debug("BACK: $it")
                 }
-
-
-
-                val me = UtImmortalTaskManager.mortalInstanceSource.getOwner().asActivity() as? CameraActivity ?: return@launch
-                me.startCamera(TcFacing.ofFront(viewModel.frontCameraSelected.value))
+                cameraPrepared.value = true
             }
         }
     }
 
-    private fun adjustPreviewViewSize(maxWidth:Int, maxHeight:Int, longSideRatio:Int, shortSideRatio:Int) {
-        val cw = maxHeight * longSideRatio / shortSideRatio
-        val ch = maxWidth * shortSideRatio / longSideRatio
-        if (cw < maxWidth) {
-            controls.previewView.setLayoutSize(cw, maxHeight)
-        } else {
-            controls.previewView.setLayoutSize(maxWidth, ch)
+    private val viewModel by viewModels<CameraViewModel>()
+    private val cameraManager: TcCameraManager get() = viewModel.cameraManager
+    private var currentCamera: TcCamera? = null
+    private val cameraManipulator : TcCameraManipulator by lazy { TcCameraManipulator(this, TcCameraManipulator.FocusActionBy.Tap, rapidTap = true) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+            WindowManager.LayoutParams.FLAG_SECURE)
+        window.hideSystemBars()
+
+        // libCamera には PreviewView を渡す必要があるので、ここで作って Compose に埋め込む
+        previewView = PreviewView(this)
+        setContent {
+            AppScreen {
+                CameraScreen(viewModel, previewView, cameraActions)
+            }
         }
+
+        viewModel.prepareCamera(logger)
+        lifecycleScope.launch {
+            viewModel.cameraPrepared.first { it }
+            startCamera(TcFacing.ofFront(viewModel.frontCameraSelected.value))
+        }
+    }
+
+    private val cameraActions = object : CameraActions {
+        override fun setTorch(on: Boolean) = cameraManager.torch.put(on)
+        override fun takePicture() = viewModel.takePicture(logger)
+        override fun takeVideo() = viewModel.takeVideo()
+        override fun finalizeVideo() = viewModel.finalizeVideo()
+        override fun toggleCamera() = this@CameraActivity.toggleCamera()
+        override fun showExposureSlider() = this@CameraActivity.showExposureSlider()
+        override fun setExposure(index: Float) = this@CameraActivity.setExposure(index)
     }
 
     private fun showExposureSlider() {
         val camera = currentCamera ?: return
         if(!viewModel.exposureCompensationAvailable.value) return
-        exposeBinder.reset()
         viewModel.exposureMin = camera.exposureIndex.min.toFloat()
         viewModel.exposureMax = camera.exposureIndex.max.toFloat()
-        controls.exposureSlider.apply {
-            value = 0f
-            valueFrom = viewModel.exposureMin
-            valueTo = viewModel.exposureMax
-        }
-        exposeBinder
-            .owner(this)
-            .sliderBinding(controls.exposureSlider, viewModel.exposureCompensationIndex, mode= BindingMode.TwoWay)
-            .bindCommand(viewModel.commandExposure, ::onExposureButtonTapped)
-            .bindCommand(viewModel.commandExposure, controls.exposurePlus,1f)
-            .bindCommand(viewModel.commandExposure, controls.exposureMinus,-1f)
-            .add(viewModel.exposureCompensationIndex.disposableObserve(this) { index->
-                lifecycleScope.launch {
-                    camera.exposureIndex.setIndex(index.roundToInt())
-                }
-            })
+        setExposure(viewModel.exposureCompensationIndex.value)
         viewModel.showExposureSlider.value = true
-        controls.exposureSlider
     }
-    private fun hideExposureSlider() {
-        viewModel.showExposureSlider.value = false
-        exposeBinder.reset()
-    }
-    private fun onExposureButtonTapped(diff:Float) {
-        val min = viewModel.exposureMin
-        val max = viewModel.exposureMax
-        val newValue = (viewModel.exposureCompensationIndex.value+diff).coerceIn(min,max)
-//        viewModel.exposureCompensationIndex.value = newValue
 
-        // +/- ボタンからスライダーの値をセットしたときにも、値ラベルを表示したいが、標準のAPIとして機能が公開されていないので、
-        // タッチイベントをエミュレートして表示させる。
-        controls.exposureSlider.apply {
-            // Sliderは左右に 24dp 程度のマージンがあるので、これを差し引いて x座標を求める必要がある。
-            val margin = 24.dp.px()
-            val x = margin + (this.width-margin*2) * (newValue - min) / (max-min)
-            val y = this.height / 2f
-            val tick = System.currentTimeMillis()
-            val motionEvent = MotionEvent.obtain(tick,tick, MotionEvent.ACTION_MOVE, x, y, 0)
-            this.onTouchEvent(motionEvent)
-            motionEvent.recycle()
+    private fun setExposure(index: Float) {
+        val camera = currentCamera ?: return
+        val value = index.coerceIn(viewModel.exposureMin, viewModel.exposureMax)
+        viewModel.exposureCompensationIndex.value = value
+        lifecycleScope.launch {
+            camera.exposureIndex.setIndex(value.roundToInt())
         }
-
     }
-
-
-//    override fun onConfigurationChanged(newConfig: Configuration) {
-//        super.onConfigurationChanged(newConfig)
-//        logger.debug("${newConfig.orientation}")
-//    }
 
     override fun onDestroy() {
         super.onDestroy()
@@ -436,17 +350,6 @@ class CameraActivity : UtMortalActivity(), ICameraGestureOwner {
             cameraManager.unbind()
         }
     }
-
-//    private fun hideActionBar() {
-//        supportActionBar?.hide()
-//    }
-//    private fun hideStatusBar() {
-//        WindowCompat.setDecorFitsSystemWindows(window, false)
-//        WindowInsetsControllerCompat(window, controls.root).let { controller ->
-//            controller.hide(WindowInsetsCompat.Type.systemBars())
-//            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-//        }
-//    }
 
     private fun toggleCamera() {
         val current = currentCamera?.isFrontCamera ?: return
@@ -484,7 +387,7 @@ class CameraActivity : UtMortalActivity(), ICameraGestureOwner {
                 }
                 .apply {
                     viewModel.exposureCompensationAvailable.value = exposureIndex.isSupported
-                    cameraManipulator.attachCamera(this@CameraActivity, camera, controls.previewView) {
+                    cameraManipulator.attachCamera(this@CameraActivity, camera, previewView) {
                         onFlickVertical {
                             viewModel.showControlPanel.value = it.direction == Direction.Start
                         }
@@ -494,13 +397,7 @@ class CameraActivity : UtMortalActivity(), ICameraGestureOwner {
                         onLongTap { window.setSecureMode() }
                         onFocusedAt {
                             logger.debug("onFocusedAt: (${it.x}, ${it.y})")
-                            val w = controls.focusIndicator.width
-                            val h = controls.focusIndicator.height
-                            controls.focusIndicator.x = it.x - w/2
-                            controls.focusIndicator.y = it.y - h/2
-                            lifecycleScope.launch {
-                                focusIndicatorAnimation.advanceAndBack(3000)
-                            }
+                            viewModel.focusPoint.value = CameraViewModel.FocusPoint(it.x, it.y)
                         }
                     }
                 }
@@ -509,48 +406,192 @@ class CameraActivity : UtMortalActivity(), ICameraGestureOwner {
         }
     }
 
-    private fun execSelfieAction(x:Float=-1f, y:Float=-1f ) {
-        val action = Settings.Camera.selfieAction
-        when(action) {
-            Settings.Camera.TAP_PHOTO -> {
-                takePicture(x, y)
-            }
-            Settings.Camera.TAP_VIDEO -> {
-                viewModel.takeVideoCommand.invoke()
-            }
+    private fun execSelfieAction() {
+        when(Settings.Camera.selfieAction) {
+            Settings.Camera.TAP_PHOTO -> viewModel.takePicture(logger)
+            Settings.Camera.TAP_VIDEO -> viewModel.takeVideo()
             else -> {}
         }
     }
 
-    private fun takePicture(x:Float=-1f, y:Float=-1f) {
-        if(x<0||y<0) {
-            // 画面中央に表示
-            controls.miniShutterIndicator.x = controls.root.width/2f - controls.miniShutterIndicator.width / 2f
-            controls.miniShutterIndicator.y = controls.root.height/2f - controls.miniShutterIndicator.height / 2f
-        } else {
-            // 指定位置に表示
-            controls.miniShutterIndicator.x = x - controls.miniShutterIndicator.width / 2
-            controls.miniShutterIndicator.y = y - controls.miniShutterIndicator.height / 2
-        }
-        viewModel.takePicture(logger)
-    }
-
-    override fun handleKeyEvent(keyCode: Int, event: KeyEvent?): Boolean {
-        if(keyCode==KeyEvent.KEYCODE_VOLUME_UP && event?.action==KeyEvent.ACTION_DOWN) {
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
             execSelfieAction()
             return true
         }
-        return false
+        return super.onKeyDown(keyCode, event)
     }
-
 
     // ICameraGestureOwner
     override val context: Context
         get() = this
     override val gestureScope: CoroutineScope
         get() = this.lifecycleScope
-    override val previewView: PreviewView
-        get() = controls.previewView
+    override lateinit var previewView: PreviewView
+        private set
     override val camera: Camera?
         get() = currentCamera?.camera
+}
+
+interface CameraActions {
+    fun setTorch(on: Boolean)
+    fun takePicture()
+    fun takeVideo()
+    fun finalizeVideo()
+    fun toggleCamera()
+    fun showExposureSlider()
+    fun setExposure(index: Float)
+}
+
+@Composable
+private fun CameraScreen(viewModel: CameraActivity.CameraViewModel, previewView: PreviewView, actions: CameraActions) {
+    val showControlPanel by viewModel.showControlPanel.collectAsState()
+    val recordingState by viewModel.recordingState.collectAsState()
+    val takingPicture by viewModel.pictureTakingStatus.collectAsState()
+    val showExposure by viewModel.showExposureSlider.collectAsState()
+
+    // カメラのプレビューは、カットアウトをあえて除けない
+    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding(), contentAlignment = Alignment.Center) {
+        val aspect = remember { Settings.Camera.aspect }
+        val previewModifier = when (aspect) {
+            TcAspect.Ratio4_3 -> Modifier.size(fitAspect(maxWidth, maxHeight, 4, 3))
+            TcAspect.Ratio16_9 -> Modifier.size(fitAspect(maxWidth, maxHeight, 16, 9))
+            else -> Modifier.fillMaxSize()
+        }
+        Box(previewModifier) {
+            AndroidView(
+                factory = { previewView.apply { (parent as? ViewGroup)?.removeView(this) } },
+                modifier = Modifier.fillMaxSize(),
+            )
+            FocusIndicator(viewModel)
+        }
+
+        if (takingPicture) {
+            Icon(painterResource(R.drawable.ic_photo), null, Modifier.size(48.dp), tint = Color.White)
+        }
+
+        // コントロールパネルを隠して録画しているときの印
+        if (!showControlPanel && recordingState == TcVideoCapture.RecordingState.STARTED) {
+            Icon(painterResource(R.drawable.ic_video_stop), null, Modifier.align(Alignment.BottomEnd).padding(10.dp).size(15.dp), tint = Color.Unspecified)
+        }
+
+        // 露出パネルの外側をタップしたら閉じる
+        if (showExposure) {
+            Box(
+                Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null) {
+                    viewModel.showExposureSlider.value = false
+                }
+            )
+        }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            if (showExposure) {
+                ExposurePanel(viewModel, actions)
+            }
+            if (showControlPanel) {
+                ControlPanel(viewModel, actions, recordingState, Modifier.padding(end = 25.dp, bottom = 10.dp), !showExposure)
+            } else if (showExposure) {
+                Spacer(Modifier.height(66.dp))
+            }
+        }
+    }
+}
+
+private fun fitAspect(maxWidth: Dp, maxHeight: Dp, longSideRatio: Int, shortSideRatio: Int): DpSize {
+    val cw = maxHeight * longSideRatio / shortSideRatio
+    val ch = maxWidth * shortSideRatio / longSideRatio
+    return if (cw < maxWidth) DpSize(cw, maxHeight) else DpSize(maxWidth, ch)
+}
+
+/** フォーカスを合わせた位置に、3 秒間表示する */
+@Composable
+private fun FocusIndicator(viewModel: CameraActivity.CameraViewModel) {
+    val point by viewModel.focusPoint.collectAsState()
+    val alpha = remember { Animatable(0f) }
+    LaunchedEffect(point) {
+        if (point == null) return@LaunchedEffect
+        alpha.animateTo(1f, tween(300))
+        delay(3000)
+        alpha.animateTo(0f, tween(300))
+        viewModel.focusPoint.value = null
+    }
+    val p = point ?: return
+    Icon(
+        painterResource(R.drawable.ic_focus), null,
+        Modifier
+            .offset { IntOffset((p.x - 30.dp.toPx()).roundToInt(), (p.y - 30.dp.toPx()).roundToInt()) }
+            .size(60.dp)
+            .graphicsLayer { this.alpha = alpha.value },
+        tint = Color.White,
+    )
+}
+
+@Composable
+private fun ControlPanel(
+    viewModel: CameraActivity.CameraViewModel,
+    actions: CameraActions,
+    recordingState: TcVideoCapture.RecordingState,
+    modifier: Modifier,
+    enabled: Boolean,
+) {
+    val torchOn by viewModel.cameraManager.torch.isTouchOn.collectAsState(false)
+    val torchAvailable by viewModel.cameraManager.torch.isTorchAvailable.collectAsState(false)
+    Row(modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 0.5f)).pointerInput(Unit) { detectTapGestures { } }.padding(4.dp)) {
+        val torchModifier = Modifier.alpha(if (torchAvailable) 1f else 0.2f)
+        if (torchOn) {
+            PanelButton(R.drawable.ic_lamp_on, R.string.desc_lamp_on, torchModifier, Color.Unspecified, enabled && torchAvailable) { actions.setTorch(false) }
+        } else {
+            PanelButton(R.drawable.ic_lamp_off, R.string.desc_lamp_off, torchModifier, enabled = enabled && torchAvailable) { actions.setTorch(true) }
+        }
+        PanelButton(R.drawable.ic_brightness, R.string.desc_exposure, enabled = enabled, onClick = actions::showExposureSlider)
+        PanelButton(R.drawable.ic_camera, R.string.desc_photo, enabled = enabled, onClick = actions::takePicture)
+        when (recordingState) {
+            TcVideoCapture.RecordingState.NONE -> {
+                PanelButton(R.drawable.ic_video_rec, R.string.desc_video_rec, enabled = enabled, onClick = actions::takeVideo)
+                PanelButton(R.drawable.ic_flip, R.string.desc_flip_camera, enabled = enabled, onClick = actions::toggleCamera)
+            }
+            TcVideoCapture.RecordingState.STARTED -> {
+                PanelButton(R.drawable.ic_video_stop, R.string.desc_video_stop, tint = Color.Unspecified, enabled = enabled, onClick = actions::finalizeVideo)
+                PanelButton(R.drawable.ic_video_pause, R.string.desc_video_pause, enabled = enabled, onClick = actions::takeVideo)
+            }
+            TcVideoCapture.RecordingState.PAUSING -> {
+                PanelButton(R.drawable.ic_video_stop, R.string.desc_video_stop, tint = Color.Unspecified, enabled = enabled, onClick = actions::finalizeVideo)
+                Box {
+                    // 赤い円の上に、一時停止の印を重ねる
+                    PanelButton(R.drawable.ic_video_resume, R.string.desc_video_resume, tint = Color.Unspecified, enabled = enabled, onClick = actions::takeVideo)
+                    Icon(painterResource(R.drawable.ic_video_pause), null, Modifier.align(Alignment.Center).size(36.dp), tint = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PanelButton(@DrawableRes icon: Int, @StringRes description: Int, modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.onSurface, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick, modifier.size(48.dp), enabled = enabled) {
+        Icon(painterResource(icon), stringResource(description).trim(), Modifier.size(36.dp), tint = tint)
+    }
+}
+
+/** 露出補正 */
+@Composable
+private fun ExposurePanel(viewModel: CameraActivity.CameraViewModel, actions: CameraActions) {
+    val index by viewModel.exposureCompensationIndex.collectAsState()
+    val min = viewModel.exposureMin
+    val max = viewModel.exposureMax
+    Column(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }.padding(horizontal = 48.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            index.roundToInt().toString(),
+            Modifier.background(MaterialTheme.colorScheme.inverseSurface, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp),
+            color = MaterialTheme.colorScheme.inverseOnSurface,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilledIconButton({ actions.setExposure(index - 1f) }, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.ic_minus), "-") }
+            Slider(
+                index, { if (it.roundToInt() != index.roundToInt()) actions.setExposure(it.roundToInt().toFloat()) },
+                Modifier.weight(1f).padding(horizontal = 8.dp),
+                valueRange = min..max,
+            )
+            FilledIconButton({ actions.setExposure(index + 1f) }, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.ic_plus), "+") }
+        }
+    }
 }

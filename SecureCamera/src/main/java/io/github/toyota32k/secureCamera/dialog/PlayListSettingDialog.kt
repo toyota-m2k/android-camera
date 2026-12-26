@@ -1,36 +1,29 @@
 package io.github.toyota32k.secureCamera.dialog
 
-import android.os.Bundle
-import android.view.View
-import io.github.toyota32k.binder.DPDate
-import io.github.toyota32k.binder.IIDValueResolver
-import io.github.toyota32k.binder.VisibilityBinding
-import io.github.toyota32k.binder.checkBinding
-import io.github.toyota32k.binder.command.LiteCommand
-import io.github.toyota32k.binder.command.LiteUnitCommand
-import io.github.toyota32k.binder.command.bindCommand
-import io.github.toyota32k.binder.datePickerBinding
-import io.github.toyota32k.binder.enableBinding
-import io.github.toyota32k.binder.materialRadioButtonGroupBinding
-import io.github.toyota32k.binder.multiVisibilityBinding
-import io.github.toyota32k.binder.textBinding
-import io.github.toyota32k.binder.visibilityBinding
-import io.github.toyota32k.dialog.UtDialogEx
-import io.github.toyota32k.dialog.task.UtDialogViewModel
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.createViewModel
-import io.github.toyota32k.dialog.task.getViewModel
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
+import io.github.toyota32k.compose.dialog.UtComposeDialog
+import io.github.toyota32k.compose.dialog.UtComposeTask
 import io.github.toyota32k.secureCamera.R
-import io.github.toyota32k.secureCamera.databinding.DialogPlaylistSettingBinding
+import io.github.toyota32k.secureCamera.compose.InlineDatePicker
+import io.github.toyota32k.secureCamera.compose.LabeledCheckbox
+import io.github.toyota32k.secureCamera.compose.LabeledRadioButton
 import io.github.toyota32k.secureCamera.settings.Settings
-import io.github.toyota32k.utils.IUtPropOwner
-import kotlinx.coroutines.flow.Flow
+import io.github.toyota32k.secureCamera.utils.DPDate
+import io.github.toyota32k.secureCamera.utils.appString
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 
-class PlayListSettingDialog : UtDialogEx() {
-    class PlayListSettingViewModel : UtDialogViewModel(), IUtPropOwner {
+class PlayListSettingDialog(private val viewModel: PlayListSettingViewModel) : UtComposeDialog() {
+    class PlayListSettingViewModel : ViewModel() {
         enum class EditingMode {
             None, EditingStart, EditingEnd,
         }
@@ -45,34 +38,9 @@ class PlayListSettingDialog : UtDialogEx() {
         val onlyUnBackedUpItems = MutableStateFlow(false)
         val editingMode = MutableStateFlow(EditingMode.None)
         val allowDelete = MutableStateFlow(false)
-        val showStartDatePicker: Flow<Boolean> = combine(enableStartDate,editingMode) {enabled,mode-> enabled && mode==EditingMode.EditingStart }
-        val showEndDatePicker: Flow<Boolean> = combine(enableEndDate, editingMode){enabled,mode-> enabled && mode==EditingMode.EditingEnd }
 
-        val commandEditStartDate = LiteUnitCommand {
-            if(editingMode.value==EditingMode.EditingStart) {
-                editingMode.value = EditingMode.None
-            } else {
-                editingMode.value = EditingMode.EditingStart
-            }
-        }
-        val commandEditEndDate = LiteUnitCommand {
-            if(editingMode.value==EditingMode.EditingEnd) {
-                editingMode.value = EditingMode.None
-            } else {
-                editingMode.value = EditingMode.EditingEnd
-            }
-        }
-        val commandEndEdit = LiteCommand<DPDate> {
-            editingMode.value = EditingMode.None
-        }
-        val commandReset = LiteUnitCommand {
-            editingMode.value = EditingMode.None
-            enableStartDate.value = false
-            enableEndDate.value = false
-            orderByDate.value = false
-            cloudTestMode.value = false
-            onlyUnBackedUpItems.value = false
-            allowDelete.value = false
+        fun toggleEditingMode(mode: EditingMode) {
+            editingMode.value = if (editingMode.value == mode) EditingMode.None else mode
         }
 
         private fun normalizeDateRange() {
@@ -111,62 +79,15 @@ class PlayListSettingDialog : UtDialogEx() {
             Settings.PlayListSetting.onlyUnBackedUpItems = onlyUnBackedUpItems.value
             Settings.PlayListSetting.allowDelete = allowDelete.value
         }
-        companion object {
-//            fun createBy(task: IUtImmortalTask, minDate: DPDate, maxDate: DPDate): PlayListSettingViewModel {
-//                return UtImmortalViewModelHelper.createBy(PlayListSettingViewModel::class.java,task) {
-//                    it.load(minDate,maxDate)
-//                }
-//            }
-//            fun instanceFor(dlg:PlayListSettingDialog): PlayListSettingViewModel {
-//                return UtImmortalViewModelHelper.instanceFor(PlayListSettingViewModel::class.java, dlg)
-//            }
-        }
-
-        object SortOrderResolver: IIDValueResolver<Boolean> {
-            override fun id2value(id:Int) : Boolean {
-                return id == R.id.radio_desc
-            }
-            override fun value2id(v: Boolean): Int {
-                return if(v) R.id.radio_desc else R.id.radio_asc
-            }
-        }
-
     }
 
-    lateinit var controls: DialogPlaylistSettingBinding
-    val viewModel: PlayListSettingViewModel by lazy { getViewModel() }
-
-    override fun preCreateBodyView() {
+    init {
         leftButtonType = ButtonType.CANCEL
         rightButtonType = ButtonType.DONE
         gravityOption = GravityOption.CENTER
         widthOption = WidthOption.LIMIT(400)
         heightOption = HeightOption.AUTO_SCROLL
-        title = requireActivity().getString(R.string.playlist_setting_title)
-        enableFocusManagement()
-    }
-    override fun createBodyView(savedInstanceState: Bundle?, inflater: IViewInflater): View {
-        controls = DialogPlaylistSettingBinding.inflate(inflater.layoutInflater)
-
-        binder
-            .checkBinding(controls.checkStartDate, viewModel.enableStartDate)
-            .checkBinding(controls.checkEndDate, viewModel.enableEndDate)
-            .checkBinding(controls.checkCloudTestMode, viewModel.cloudTestMode)
-            .checkBinding(controls.checkOnlyUnBackupItems, viewModel.onlyUnBackedUpItems)
-            .checkBinding(controls.checkAllowDelete, viewModel.allowDelete)
-            .textBinding(controls.startDateText, viewModel.startDate.map { it.toString() })
-            .textBinding(controls.endDateText, viewModel.endDate.map { it.toString() })
-            .materialRadioButtonGroupBinding(controls.sortOrderSelector, viewModel.orderByDate, PlayListSettingViewModel.SortOrderResolver)
-            .bindCommand(viewModel.commandEditStartDate, controls.editStartDateButton)
-            .bindCommand(viewModel.commandEditEndDate, controls.editEndDateButton)
-            .datePickerBinding(controls.startDatePicker, viewModel.startDate, selectCommand = viewModel.commandEndEdit)
-            .datePickerBinding(controls.endDatePicker, viewModel.endDate, selectCommand = viewModel.commandEndEdit)
-            .visibilityBinding(controls.startDatePicker, viewModel.showStartDatePicker)
-            .visibilityBinding(controls.endDatePicker, viewModel.showEndDatePicker)
-            .multiVisibilityBinding( arrayOf(controls.startDateText,controls.editStartDateButton), viewModel.enableStartDate)
-            .multiVisibilityBinding(arrayOf(controls.endDateText, controls.editEndDateButton), viewModel.enableEndDate)
-
-        return controls.root
+        title = appString(R.string.playlist_setting_title)
     }
 
     override fun onPositive() {
@@ -174,11 +95,46 @@ class PlayListSettingDialog : UtDialogEx() {
         super.onPositive()
     }
 
+    @Composable
+    override fun Content() {
+        val orderByDate by viewModel.orderByDate.collectAsState()
+        val onlyUnBackedUp by viewModel.onlyUnBackedUpItems.collectAsState()
+        val allowDelete by viewModel.allowDelete.collectAsState()
+        val cloudTestMode by viewModel.cloudTestMode.collectAsState()
+        Column(Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.order_by_date))
+            LabeledRadioButton(stringResource(R.string.order_by_date_asc), !orderByDate, { viewModel.orderByDate.value = false })
+            LabeledRadioButton(stringResource(R.string.order_by_date_desc), orderByDate, { viewModel.orderByDate.value = true })
+            DateItem(stringResource(R.string.start_date), viewModel.enableStartDate, viewModel.startDate, PlayListSettingViewModel.EditingMode.EditingStart)
+            DateItem(stringResource(R.string.end_date), viewModel.enableEndDate, viewModel.endDate, PlayListSettingViewModel.EditingMode.EditingEnd)
+            LabeledCheckbox(stringResource(R.string.only_unbacked_up_items), onlyUnBackedUp, { viewModel.onlyUnBackedUpItems.value = it })
+            LabeledCheckbox(stringResource(R.string.allow_delete), allowDelete, { viewModel.allowDelete.value = it })
+            LabeledCheckbox(stringResource(R.string.cloud_test_mode), cloudTestMode, { viewModel.cloudTestMode.value = it })
+        }
+    }
+
+    @Composable
+    private fun DateItem(label: String, enableFlow: MutableStateFlow<Boolean>, dateFlow: MutableStateFlow<DPDate>, mode: PlayListSettingViewModel.EditingMode) {
+        val enabled by enableFlow.collectAsState()
+        val date by dateFlow.collectAsState()
+        val editing by viewModel.editingMode.collectAsState()
+        LabeledCheckbox(label, enabled, { enableFlow.value = it })
+        if (enabled) {
+            TextButton({ viewModel.toggleEditingMode(mode) }) { Text(date.toString(), fontSize = 18.sp) }
+            if (editing == mode) {
+                InlineDatePicker(date, {
+                    dateFlow.value = it
+                    viewModel.editingMode.value = PlayListSettingViewModel.EditingMode.None
+                })
+            }
+        }
+    }
+
     companion object {
         suspend fun show(minDate:DPDate, maxDate:DPDate):Boolean {
-            return UtImmortalTask.awaitTaskResult("playListSettingDialog.show") {
-                createViewModel<PlayListSettingViewModel> { load(minDate, maxDate) }
-                showDialog(taskName) { PlayListSettingDialog() }.status.ok
+            return UtComposeTask.awaitResult("playListSettingDialog.show") {
+                val vm = createViewModel<PlayListSettingViewModel>().apply { load(minDate, maxDate) }
+                showDialog(PlayListSettingDialog(vm)).status.ok
             }
         }
     }

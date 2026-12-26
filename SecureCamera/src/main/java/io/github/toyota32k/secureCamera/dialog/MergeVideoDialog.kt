@@ -1,94 +1,78 @@
 package io.github.toyota32k.secureCamera.dialog
 
-import android.os.Bundle
-import android.view.View
-import androidx.collection.ObjectList
-import androidx.lifecycle.lifecycleScope
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.media3.datasource.DataSource
-import io.github.toyota32k.binder.RecyclerViewBinding
-import io.github.toyota32k.binder.command.LiteCommand
-import io.github.toyota32k.binder.list.ObservableList
-import io.github.toyota32k.binder.observe
-import io.github.toyota32k.dialog.UtDialogEx
-import io.github.toyota32k.dialog.task.UtDialogViewModel
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.createViewModel
-import io.github.toyota32k.dialog.task.getViewModel
+import io.github.toyota32k.compose.dialog.UtComposeDialog
+import io.github.toyota32k.compose.dialog.UtComposeTaskViewModel
 import io.github.toyota32k.lib.media.editor.dialog.VideoPreviewDialog
-import io.github.toyota32k.secureCamera.databinding.DialogMergeVideoBinding
+import io.github.toyota32k.secureCamera.R
 import io.github.toyota32k.secureCamera.db.ItemEx
 import io.github.toyota32k.secureCamera.db.ScDB
+import io.github.toyota32k.secureCamera.utils.awaitTaskCatching
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
-class MergeVideoDialog : UtDialogEx() {
-    class ViewModel : UtDialogViewModel() {
+class MergeVideoDialog(private val viewModel: MergeVideoViewModel) : UtComposeDialog() {
+    class MergeVideoViewModel : UtComposeTaskViewModel() {
         lateinit var metaDb: ScDB
         lateinit var dataSourceFactory: DataSource.Factory
-        val targetItems = ObservableList<ItemEx>()
-        val targetCount = MutableStateFlow(0)
-        val sources = ObservableList<ItemEx>()
+        /** 結合する動画（結合する順） */
+        val targetItems = MutableStateFlow<List<ItemEx>>(emptyList())
+        val currentTarget = MutableStateFlow<ItemEx?>(null)
+        val sources = MutableStateFlow<List<ItemEx>>(emptyList())
+        /** 結合先の動画（対象から外せない） */
         var selectedForever: ItemEx? = null
-        inner class SrcViewModel(): ItemListView.IMultiSelectionViewModel {
-            override val itemList = sources
-            override val currentItem = MutableStateFlow<ItemEx?>(null)
-            override val enableReOrder: Boolean = true
-            override val deletionHandler: RecyclerViewBinding.IDeletionHandler<ItemEx>? = null
-            override val commandActionOnItem = null
-            override val hasPreviewButton: Boolean = false
-            override val noSelectionHighlights = true
-            override val selectedForever: ItemEx? get() = this@ViewModel.selectedForever
-            override val selectedItemList get() = targetItems
+
+        fun toggleSource(item: ItemEx) {
+            if (item == selectedForever) return
+            if (item in targetItems.value) {
+                removeTarget(item)
+            } else {
+                targetItems.update { it + item }
+                currentTarget.value = item
+            }
         }
 
-        inner class DstViewModel(): ItemListView.IViewModel {
-            override val itemList = targetItems
-            override val currentItem = MutableStateFlow<ItemEx?>(null)
-            override val enableReOrder: Boolean = true
-            override val deletionHandler = DstDeletionHandler()
-            override val commandActionOnItem = LiteCommand<ItemEx> { item->
-                UtImmortalTask.launchTask("commandActionOnItemTask") {
-                    VideoPreviewDialog.show(metaDb.urlOf(item), item.name, item.chapterList) { builder->
-                        builder.dataSourceFactory(dataSourceFactory)
-                    }
-                }
-            }
-            override val hasPreviewButton: Boolean = true
-            override val noSelectionHighlights: Boolean = false
+        fun removeTarget(item: ItemEx) {
+            targetItems.update { it - item }
         }
 
-        inner class DstDeletionHandler : RecyclerViewBinding.IDeletionHandler<ItemEx> {
-            override fun canDelete(item: ItemEx): Boolean {
-                return item != selectedForever
-            }
-
-            override fun delete(item: ItemEx): RecyclerViewBinding.IDeletion {
-                val index = sources.indexOf(item)
-                if (index >= 0) {
-                    sources[index] = item
-                }
-                return object : RecyclerViewBinding.IDeletion {
-                    override fun commit() {
-                    }
+        fun preview(item: ItemEx) {
+            launchSubTask {
+                VideoPreviewDialog.show(metaDb.urlOf(item), item.name, item.chapterList) { builder->
+                    builder.dataSourceFactory(dataSourceFactory)
                 }
             }
         }
 
-        val srcViewModel: ItemListView.IMultiSelectionViewModel = SrcViewModel()
-        val dstViewModel: ItemListView.IViewModel = DstViewModel()
-
-        init {
-            targetItems.addListenerForever { event->
-                targetCount.value = targetItems.size
-                if (event is ObservableList.InsertEventData && event.position in event.list.indices) {
-                    val item = event.list[event.position]
-                    dstViewModel.currentItem.value = item
-                }
+        fun tapTarget(item: ItemEx) {
+            if (currentTarget.value == item) {
+                preview(item)
+            } else {
+                currentTarget.value = item
             }
         }
     }
 
-    override fun preCreateBodyView() {
+    init {
         draggable = false
         widthOption = WidthOption.FULL
         heightOption = HeightOption.FULL
@@ -96,34 +80,66 @@ class MergeVideoDialog : UtDialogEx() {
         noHeader = true
         leftButtonType = ButtonType.CANCEL
         rightButtonType = ButtonType.OK
+        rightButtonEnabled = false
     }
 
-    val viewModel by lazy { getViewModel<ViewModel>() }
-    lateinit var controls : DialogMergeVideoBinding
-    override fun createBodyView(savedInstanceState: Bundle?, inflater: IViewInflater): View {
-        controls = DialogMergeVideoBinding.inflate(inflater.layoutInflater)
-        binder.owner(requireActivity())
-        controls.sourceList.bindViewModel(viewModel.srcViewModel, binder)
-        controls.destinationList.bindViewModel(viewModel.dstViewModel, binder)
-        if (viewModel.selectedForever != null) {
-            controls.sourceList.ensureVisible(viewModel.sources.indexOf(viewModel.selectedForever))
+    @Composable
+    override fun Content() {
+        val sources by viewModel.sources.collectAsState()
+        val targets by viewModel.targetItems.collectAsState()
+        val currentTarget by viewModel.currentTarget.collectAsState()
+        val okEnabled = targets.size > 1
+        SideEffect { rightButtonEnabled = okEnabled }
+
+        val sourceListState = rememberLazyListState(viewModel.sources.value.indexOf(viewModel.selectedForever).coerceAtLeast(0))
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Panel(R.string.source_text, Modifier.weight(1f)) {
+                ItemList(
+                    sources, null, viewModel::toggleSource, {}, Modifier.fillMaxSize(),
+                    listState = sourceListState,
+                    checkedItems = targets,
+                    onMove = { from, to -> viewModel.sources.update { it.moved(from, to) } },
+                )
+            }
+            Panel(R.string.destination_text, Modifier.weight(1f)) {
+                ItemList(
+                    targets, currentTarget, viewModel::tapTarget,
+                    {
+                        viewModel.currentTarget.value = it
+                        viewModel.preview(it)
+                    },
+                    Modifier.fillMaxSize(),
+                    canDelete = { it != viewModel.selectedForever },
+                    onDelete = viewModel::removeTarget,
+                    onMove = { from, to -> viewModel.targetItems.update { it.moved(from, to) } },
+                )
+            }
         }
-        binder.dialogRightButtonEnable(viewModel.targetCount.map { it>1 })
-        return controls.root
+    }
+
+    @Composable
+    private fun Panel(@StringRes title: Int, modifier: Modifier, content: @Composable () -> Unit) {
+        val colors = MaterialTheme.colorScheme
+        Column(modifier.fillMaxHeight().background(colors.secondaryContainer)) {
+            Text(stringResource(title), color = colors.onSecondaryContainer, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Column(Modifier.weight(1f).background(colors.surfaceVariant)) { content() }
+        }
     }
 
     companion object {
+        private fun <T> List<T>.moved(from: Int, to: Int): List<T> = toMutableList().apply { add(to, removeAt(from)) }
+
         suspend fun show(db:ScDB, dataSourceFactory: DataSource.Factory, target:ItemEx, videoList:List<ItemEx>): List<ItemEx>? {
-            return UtImmortalTask.awaitTaskResultCatching<List<ItemEx>?>(this::class.java.name, null) {
-                val vm = createViewModel<ViewModel> {
-                    sources.replace(videoList)
+            return awaitTaskCatching("MergeVideoDialog", null) {
+                val vm = createViewModel<MergeVideoViewModel>().apply {
+                    sources.value = videoList
                     selectedForever = target
-                    targetItems.replace(listOf(target))
+                    targetItems.value = listOf(target)
                     metaDb = db
                     this.dataSourceFactory = dataSourceFactory
                 }
-                if (showDialog(taskName) { MergeVideoDialog() }.status.ok) {
-                    vm.targetItems.toList()
+                if (showDialog(MergeVideoDialog(vm)).status.ok) {
+                    vm.targetItems.value
                 } else null
             }
         }

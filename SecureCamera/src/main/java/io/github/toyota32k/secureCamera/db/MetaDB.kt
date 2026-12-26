@@ -1,19 +1,19 @@
 package io.github.toyota32k.secureCamera.db
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import androidx.core.net.toUri
 import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import io.github.toyota32k.binder.DPDate
-import io.github.toyota32k.dialog.task.UtImmortalTaskManager
 import io.github.toyota32k.lib.player.model.IChapter
 import io.github.toyota32k.lib.player.model.VisibleAreaParams
 import io.github.toyota32k.lib.player.model.chapter.Chapter
 import io.github.toyota32k.logger.UtLog
 import io.github.toyota32k.media.lib.io.HttpInputFile
 import io.github.toyota32k.media.lib.processor.Analyzer
+import io.github.toyota32k.secureCamera.utils.DPDate
 import io.github.toyota32k.secureCamera.PlayerActivity
 import io.github.toyota32k.secureCamera.SCApplication
 import io.github.toyota32k.secureCamera.ScDef
@@ -839,7 +839,7 @@ class ScDB(val slotIndex:SlotIndex) : AutoCloseable {
      */
     private suspend fun updateCloud(data:MetaData, cloud: Int):MetaData {
         return withContext(Dispatchers.IO) {
-            MetaData(data.id, data.name, data.group, data.mark, data.type, data.date, data.size, data.duration,data.rating,cloud).apply {
+            MetaData.modifiedEntry(data, cloud = cloud).apply {
                 db.metaDataTable().update(this)
                 DBChange.update(data.id)
             }
@@ -1157,6 +1157,8 @@ object MetaDB {
     fun bulse() {
         // メディアファイルを削除
         deleteAllFilesInDir(application.filesDir)
+        // 作業用のファイル（FileUtil.safeOverwrite() が復元できずに残したバックアップなど）を削除
+        deleteAllFilesInDir(application.cacheDir)
         // 開いているDBがあれば強制的に閉じる
         cache.values.forEach {
             it.forceClose()
@@ -1172,6 +1174,6 @@ object MetaDB {
         Settings.reset()
 
         // アプリを終了する
-        UtImmortalTaskManager.mortalInstanceSource.getOwnerOrNull()?.asActivity()?.finishAndRemoveTask()
+        application.getSystemService(ActivityManager::class.java)?.appTasks?.forEach { it.finishAndRemoveTask() }
     }
 }

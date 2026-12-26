@@ -1,23 +1,23 @@
 package io.github.toyota32k.secureCamera.dialog
 
-import android.os.Bundle
-import android.view.View
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import androidx.lifecycle.ViewModelProvider
-import io.github.toyota32k.binder.checkBinding
-import io.github.toyota32k.binder.command.LiteUnitCommand
-import io.github.toyota32k.binder.textBinding
-import io.github.toyota32k.binder.visibilityBinding
-import io.github.toyota32k.dialog.UtDialogEx
-import io.github.toyota32k.dialog.task.UtDialogViewModel
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.UtImmortalTaskManager
-import io.github.toyota32k.dialog.task.createViewModel
-import io.github.toyota32k.dialog.task.immortalTaskContext
+import io.github.toyota32k.compose.dialog.UtComposeDialog
+import io.github.toyota32k.compose.dialog.UtComposeTask
+import io.github.toyota32k.compose.dialog.UtComposeTaskViewModel
 import io.github.toyota32k.lib.media.editor.dialog.VideoPreviewDialog
 import io.github.toyota32k.lib.player.model.IChapter
 import io.github.toyota32k.secureCamera.R
-import io.github.toyota32k.secureCamera.databinding.DialogDetailMessageBinding
+import io.github.toyota32k.secureCamera.compose.LabeledCheckbox
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 
@@ -26,15 +26,16 @@ import java.io.File
  * ファイルに保存した後、それをプロジェクトとして開き直すか、何もしないかの分岐用に使っている。
  * 単純なダイアログだし、ボタン構成が違うので共通化するより、それぞれで持った方が有利と判断。
  */
-class DetailMessageDialog : UtDialogEx() {
-    class DetailMessageViewModel : UtDialogViewModel() {
-        val label = MutableStateFlow("")
-        val message = MutableStateFlow("")
-        val detailMessage = MutableStateFlow("")
+class DetailMessageDialog(private val viewModel: DetailMessageViewModel) : UtComposeDialog() {
+    class DetailMessageViewModel : UtComposeTaskViewModel() {
+        var label = ""
+        var message = ""
+        var detailMessage = ""
         val showDetailMessage = MutableStateFlow(false)
         lateinit var inputFile: File
         var chapters: List<IChapter>? = null
-        val commandPlay = LiteUnitCommand {
+
+        fun play() {
             launchSubTask {
                 VideoPreviewDialog.show(inputFile.toUri().toString(), "preview", chapters) { builder ->
                     builder.enableSeekSmall(0,0)    // step by frame
@@ -42,60 +43,48 @@ class DetailMessageDialog : UtDialogEx() {
                 }
             }
         }
-
-        companion object {
-            fun create(taskName:String, label: String, message: String, detailMessage: String, inputFile:File, chapters: List<IChapter>?): DetailMessageViewModel {
-                return UtImmortalTaskManager.taskOf(taskName)?.task?.createViewModel<DetailMessageViewModel>()?.also {
-                    it.label.value = label
-                    it.message.value = message
-                    it.detailMessage.value = detailMessage
-                    it.inputFile = inputFile
-                    it.chapters = chapters
-                } ?: throw IllegalStateException("no task")
-            }
-            fun instanceFor(dlg:DetailMessageDialog): DetailMessageViewModel {
-                return ViewModelProvider(dlg.immortalTaskContext, ViewModelProvider.NewInstanceFactory())[DetailMessageViewModel::class.java]
-            }
-        }
     }
 
-    private val viewModel by lazy { DetailMessageViewModel.instanceFor(this) }
-    private lateinit var controls : DialogDetailMessageBinding
-
-    override fun preCreateBodyView() {
+    init {
         gravityOption = GravityOption.CENTER
         widthOption = WidthOption.LIMIT(400)
         heightOption = HeightOption.AUTO_SCROLL
-        leftButtonType = ButtonType(getString(R.string.reject), positive=false)
-        rightButtonType = ButtonType(getString(R.string.accept), positive=true)
-        optionButtonType = ButtonType("Play", positive=true)
+        leftButtonType = ButtonType.custom(R.string.reject, positive=false)
+        rightButtonType = ButtonType.custom(R.string.accept, positive=true)
+        optionButtonType = ButtonType.custom("Play", positive=true)
         optionButtonWithAccent = true
         cancellable = false
         noHeader = true
     }
 
-    override fun createBodyView(
-        savedInstanceState: Bundle?,
-        inflater: IViewInflater
-    ): View {
-        controls = DialogDetailMessageBinding.inflate(inflater.layoutInflater).apply {
-            binder
-                .textBinding(label, viewModel.label)
-                .textBinding(message, viewModel.message)
-                .textBinding(detailMessage, viewModel.detailMessage)
-                .checkBinding(checkShowDetail, viewModel.showDetailMessage)
-                .visibilityBinding(detailMessage, viewModel.showDetailMessage)
-                .dialogOptionButtonCommand(viewModel.commandPlay)
-        }
+    override fun onOptionButtonTapped() {
+        viewModel.play()    // 閉じない
+    }
 
-        return controls.root
+    @Composable
+    override fun Content() {
+        val showDetail by viewModel.showDetailMessage.collectAsState()
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(viewModel.label)
+            Text(viewModel.message)
+            LabeledCheckbox(stringResource(R.string.show_detail), showDetail, { viewModel.showDetailMessage.value = it })
+            if (showDetail) {
+                Text(viewModel.detailMessage)
+            }
+        }
     }
 
     companion object {
         suspend fun showMessage(label:String, message:String, detailMessage:String, inputFile:File, chapters: List<IChapter>?):Boolean {
-            return UtImmortalTask.awaitTaskResult(DetailMessageDialog::class.java.name) {
-                DetailMessageViewModel.create(taskName, label, message, detailMessage, inputFile, chapters)
-                showDialog(taskName) { DetailMessageDialog() }.status.ok
+            return UtComposeTask.awaitResult(DetailMessageDialog::class.java.name) {
+                val vm = createViewModel<DetailMessageViewModel>().also {
+                    it.label = label
+                    it.message = message
+                    it.detailMessage = detailMessage
+                    it.inputFile = inputFile
+                    it.chapters = chapters
+                }
+                showDialog(DetailMessageDialog(vm)).status.ok
             }
         }
     }

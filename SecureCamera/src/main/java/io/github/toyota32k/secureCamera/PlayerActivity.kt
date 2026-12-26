@@ -5,47 +5,67 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.util.Size
-import android.view.View
 import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.annotation.IdRes
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.application
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import io.github.toyota32k.binder.Binder
-import io.github.toyota32k.binder.DPDate
-import io.github.toyota32k.binder.IIDValueResolver
-import io.github.toyota32k.binder.RecyclerViewBinding
-import io.github.toyota32k.binder.VisibilityBinding
-import io.github.toyota32k.binder.command.LiteCommand
-import io.github.toyota32k.binder.command.LiteUnitCommand
-import io.github.toyota32k.binder.command.bindCommand
-import io.github.toyota32k.binder.headlessBinding
-import io.github.toyota32k.binder.list.ObservableList
-import io.github.toyota32k.binder.materialRadioButtonGroupBinding
-import io.github.toyota32k.binder.observe
-import io.github.toyota32k.binder.visibilityBinding
-import io.github.toyota32k.dialog.UtDialogConfig
-import io.github.toyota32k.dialog.UtMessageBox
-import io.github.toyota32k.dialog.mortal.UtMortalActivity
-import io.github.toyota32k.dialog.task.IUtImmortalTask
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.createViewModel
-import io.github.toyota32k.dialog.task.getActivity
-import io.github.toyota32k.dialog.task.showConfirmMessageBox
-import io.github.toyota32k.dialog.task.showYesNoMessageBox
+import io.github.toyota32k.compose.dialog.UtComposeTask
+import io.github.toyota32k.compose.dialog.UtComposeTaskManager
+import io.github.toyota32k.compose.dialog.showConfirmMessageBox
 import io.github.toyota32k.lib.media.editor.dialog.SliderPartition
 import io.github.toyota32k.lib.media.editor.dialog.SliderPartitionDialog
 import io.github.toyota32k.lib.media.editor.model.ChapterEditorHandler
 import io.github.toyota32k.lib.media.editor.model.MaskCoreParams
 import io.github.toyota32k.lib.player.TpLib
+import io.github.toyota32k.lib.player.compose.PlayerZoomState
+import io.github.toyota32k.lib.player.compose.VideoPlayer
 import io.github.toyota32k.lib.player.model.BitmapInfo
-import io.github.toyota32k.lib.player.model.IBitmapInfo
 import io.github.toyota32k.lib.player.model.IChapter
 import io.github.toyota32k.lib.player.model.IChapterList
 import io.github.toyota32k.lib.player.model.IMediaFeed
@@ -53,7 +73,6 @@ import io.github.toyota32k.lib.player.model.IMediaMetadataRetrieverSource
 import io.github.toyota32k.lib.player.model.IMediaSource
 import io.github.toyota32k.lib.player.model.IMediaSourcePreparer
 import io.github.toyota32k.lib.player.model.IMediaSourceWithChapter
-import io.github.toyota32k.lib.player.model.IPhotoLoader
 import io.github.toyota32k.lib.player.model.PhotoSizeOption
 import io.github.toyota32k.lib.player.model.PlayerControllerModel
 import io.github.toyota32k.lib.player.model.Range
@@ -79,85 +98,64 @@ import io.github.toyota32k.secureCamera.client.NetClient
 import io.github.toyota32k.secureCamera.client.OkHttpInputFile
 import io.github.toyota32k.secureCamera.client.TcClient
 import io.github.toyota32k.secureCamera.client.auth.Authentication
-import io.github.toyota32k.secureCamera.databinding.ActivityPlayerBinding
+import io.github.toyota32k.secureCamera.compose.AppScreen
+import io.github.toyota32k.secureCamera.compose.SafeGuard
+import io.github.toyota32k.secureCamera.compose.ToggleGroup
 import io.github.toyota32k.secureCamera.db.DBChange
 import io.github.toyota32k.secureCamera.db.ItemEx
 import io.github.toyota32k.secureCamera.db.MetaDB
 import io.github.toyota32k.secureCamera.db.MetaData
 import io.github.toyota32k.secureCamera.db.ScDB
 import io.github.toyota32k.secureCamera.dialog.ItemDialog
-import io.github.toyota32k.secureCamera.dialog.ItemListView
+import io.github.toyota32k.secureCamera.dialog.ItemList
 import io.github.toyota32k.secureCamera.dialog.MergeVideoDialog
 import io.github.toyota32k.secureCamera.dialog.PasswordDialog
 import io.github.toyota32k.secureCamera.dialog.PlayListOptionsDialog
 import io.github.toyota32k.secureCamera.dialog.SettingDialog
 import io.github.toyota32k.secureCamera.dialog.SnapshotDialog
+import io.github.toyota32k.secureCamera.dialog.scrollToShow
 import io.github.toyota32k.secureCamera.settings.Settings
 import io.github.toyota32k.secureCamera.settings.SlotSettings
+import io.github.toyota32k.secureCamera.utils.DPDate
 import io.github.toyota32k.secureCamera.utils.FileUtil
 import io.github.toyota32k.secureCamera.utils.FileUtil.safeDelete
+import io.github.toyota32k.secureCamera.utils.hideSystemBars
 import io.github.toyota32k.secureCamera.utils.setSecureMode
-import io.github.toyota32k.utils.IUtPropOwner
 import io.github.toyota32k.utils.UtSorter
-import io.github.toyota32k.utils.android.CompatBackKeyDispatcher
 import io.github.toyota32k.utils.android.FitMode
 import io.github.toyota32k.utils.android.RefBitmap
 import io.github.toyota32k.utils.android.RefBitmap.Companion.toRef
 import io.github.toyota32k.utils.android.RefBitmapHolder
 import io.github.toyota32k.utils.android.UtFitter
-import io.github.toyota32k.utils.android.hideActionBar
-import io.github.toyota32k.utils.android.hideStatusBar
 import io.github.toyota32k.utils.gesture.Direction
-import io.github.toyota32k.utils.gesture.IUtManipulationTarget
-import io.github.toyota32k.utils.gesture.Orientation
-import io.github.toyota32k.utils.gesture.UtGestureInterpreter
-import io.github.toyota32k.utils.gesture.UtManipulationAgent
-import io.github.toyota32k.utils.lifecycle.disposableObserve
-import io.github.toyota32k.utils.onTrue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.Date
-import java.util.EnumSet
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.getValue
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.time.Duration
-import io.github.toyota32k.lib.player.model.commandPause
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
-
-class PlayerActivity : UtMortalActivity() {
+class PlayerActivity : ComponentActivity() {
     companion object {
         val logger = UtLog("PlayerActivity")
     }
-    override val logger:UtLog = PlayerActivity.logger
-
-    enum class ListMode(val resId:Int, val key:Int) {
-        ALL(R.id.radio_all, 0),
-        PHOTO(R.id.radio_photos, 2),
-        VIDEO(R.id.radio_videos, 1)
+    enum class ListMode(val key:Int) {
+        ALL(0),
+        PHOTO(2),
+        VIDEO(1)
         ;
-        object IDResolver: IIDValueResolver<ListMode> {
-            override fun id2value(id:Int) : ListMode {
-                return valueOf(id)
-            }
-            override fun value2id(v: ListMode): Int {
-                return v.resId
-            }
-        }
         companion object {
-            fun valueOf(resId: Int, def: ListMode = PHOTO): ListMode {
-                return entries.find { it.resId == resId } ?: def
-            }
             fun valueOf(name:String?):ListMode {
                 if(name==null) return ListMode.ALL
                 return try {
@@ -179,35 +177,25 @@ class PlayerActivity : UtMortalActivity() {
         )
         // region Types
 
-        enum class Key(val v:Int, val resId:Int) {
-            Date(0, R.id.radio_sort_by_date),
-            Size(1, R.id.radio_sort_by_size),
+        enum class Key(val v:Int) {
+            Date(0),
+            Size(1),
             ;
-            private class IDResolver : IIDValueResolver<Key> {
-                override fun id2value(@IdRes id: Int): Key = entries.find { it.resId == id } ?: Date
-                override fun value2id(v: Key): Int = v.resId
-            }
             companion object {
-                val resolver: IIDValueResolver<Key> by lazy { IDResolver() }
                 fun fromValue(v:Int, def:Key = Date):Key {
                     return entries.find { it.v == v } ?: def
                 }
             }
         }
 
-        enum class Order(val v:Boolean, val resId:Int, val eff:Int) {
-            Ascend(false, R.id.radio_ascend, 1),
-            Descend(true, R.id.radio_descend, -1),
+        enum class Order(val v:Boolean, val eff:Int) {
+            Ascend(false, 1),
+            Descend(true, -1),
             ;
-            private class IDResolver : IIDValueResolver<Order> {
-                override fun id2value(@IdRes id: Int): Order = Order.entries.find { it.resId == id } ?: Order.Ascend
-                override fun value2id(v: Order): Int = v.resId
-            }
             companion object {
                 fun fromValue(v: Boolean, def:Order = Ascend):Order {
                     return entries.find { it.v == v } ?: def
                 }
-                val resolver: IIDValueResolver<Order> by lazy { IDResolver() }
             }
         }
 
@@ -285,7 +273,7 @@ class PlayerActivity : UtMortalActivity() {
             var maskParams: MaskCoreParams? = null
 
             suspend fun saveSnapshot(db:ScDB, item: MetaData, pos:Long, snapshot: RefBitmap):MetaData? {
-                val bitmapHolder = RefBitmapHolder(snapshot)
+                return RefBitmapHolder(snapshot).use { bitmapHolder ->
                 val resolution = Settings.Player.snapshotResolution
                 if (resolution!=SettingDialog.SettingViewModel.Resolution.HIGH) {
                     // 必要に応じて解像度を落とす
@@ -309,14 +297,11 @@ class PlayerActivity : UtMortalActivity() {
                         bitmapHolder.set(snapshot.scale(size.width, size.height))
                     }
                 }
-                val sourceBitmap = bitmapHolder.getOrNull() ?: return null
-
-                val ref = SnapshotDialog.showBitmap(sourceBitmap, maskParams = maskParams)?.let {
+                    val result = SnapshotDialog.showBitmap(bitmapHolder.get(), maskParams = maskParams) ?: return null
+                    result.use {
                         maskParams = it.maskParams
-                        it.bitmap
-                } ?: return null
-
-                return withContext(Dispatchers.IO) {
+                        val ref = it.bitmap ?: return null
+                        withContext(Dispatchers.IO) {
                     ref.use { bitmap ->
                         var file: File? = null
                         try {
@@ -332,6 +317,8 @@ class PlayerActivity : UtMortalActivity() {
                             TpLib.logger.error(e)
                             file?.safeDelete()
                             null
+                        }
+                    }
                         }
                     }
                 }
@@ -400,8 +387,16 @@ class PlayerActivity : UtMortalActivity() {
             .supportFullscreen()
             .itemErrorRecoveringHandler(::recoverItemError)
             .build()
-        val ensureVisibleCommand = LiteUnitCommand()
-        val playlistSettingCommand = LiteUnitCommand {
+        /** 値が変わるたびに、選択中のアイテムが見えるように一覧をスクロールする */
+        val ensureVisibleRequest = MutableStateFlow(0)
+        private fun ensureVisible() {
+            ensureVisibleRequest.value++
+        }
+
+        /** 動画・写真の拡大とスクロール */
+        val zoomState = PlayerZoomState()
+
+        fun showPlaylistOptions() {
             viewModelScope.launch {
                 data class MinMax(var min:DPDate,var max:DPDate)
                 val list = metaDb.listEx(ListMode.ALL)
@@ -421,16 +416,14 @@ class PlayerActivity : UtMortalActivity() {
                 allowDelete.value = Settings.PlayListSetting.allowDelete
             }
         }
-        val editPhotoCommand = LiteCommand<RefBitmap>()
-
-        val gotoTopCommand = LiteUnitCommand {
-            val item = playlist.itemList.firstOrNull() ?: return@LiteUnitCommand
+        fun gotoTop() {
+            val item = playlist.itemList.value.firstOrNull() ?: return
             if (playlist.currentItem.value != item) {
                 playlist.currentItem.value = item
             }
         }
-        val gotoBottomCommand = LiteUnitCommand {
-            val item = playlist.itemList.lastOrNull() ?: return@LiteUnitCommand
+        fun gotoBottom() {
+            val item = playlist.itemList.value.lastOrNull() ?: return
             if (playlist.currentItem.value != item) {
                 playlist.currentItem.value = item
             }
@@ -481,14 +474,13 @@ class PlayerActivity : UtMortalActivity() {
             override suspend fun onSourceLoaded() {}
         }
 
-        inner class Playlist : IMediaFeed, ItemListView.IViewModel, IUtPropOwner {
-            override val itemList =  ObservableList<ItemEx>()
-            override val currentItem = MutableStateFlow<ItemEx?>(null)
-            override val enableReOrder: Boolean = false
-            override val deletionHandler:RecyclerViewBinding.IDeletionHandler<ItemEx> = ItemDeletionHandler()
-            override val commandActionOnItem = LiteCommand<ItemEx>()
-            override val hasPreviewButton: Boolean = false
-            override val noSelectionHighlights: Boolean = false
+        inner class Playlist : IMediaFeed {
+            private val sortedItems = mutableListOf<ItemEx>()   // 変更したら publish() を呼ぶこと
+            val itemList = MutableStateFlow<List<ItemEx>>(emptyList())
+            val currentItem = MutableStateFlow<ItemEx?>(null)
+            private fun publish() {
+                itemList.value = sortedItems.toList()
+            }
 
             private var photoSelection:ItemEx? = null
             private var videoSelection:ItemEx? = null
@@ -506,7 +498,7 @@ class PlayerActivity : UtMortalActivity() {
                 }
             }
 
-            private val sorter = UtSorter(itemList, actionOnDuplicate = UtSorter.ActionOnDuplicate.REPLACE ) { a,b->
+            private val sorter = UtSorter(sortedItems, actionOnDuplicate = UtSorter.ActionOnDuplicate.REPLACE ) { a,b->
                 mSortOptions.compare(a,b)
             }
 
@@ -551,6 +543,7 @@ class PlayerActivity : UtMortalActivity() {
                     filter(it)
                 }
                 sorter.replace(newList)
+                publish()
 
                 val item = when (listMode) {
                     ListMode.ALL->  current?.item
@@ -558,13 +551,18 @@ class PlayerActivity : UtMortalActivity() {
                     ListMode.PHOTO -> photoSelection
                 }
                 currentItem.value = item
-                ensureVisibleCommand.invoke()
+                ensureVisible()
 
                 if (showEmptyWarning && newList.isEmpty() && rawList.isNotEmpty()) {
-                    UtImmortalTask.launchTask("emptyWarning") {
+                    UtComposeTask.launch("emptyWarning") {
                         showConfirmMessageBox( null, "Filters cause empty list.")
                     }
                 }
+            }
+
+            /** 選択中のアイテムを読み込み直す（プレーヤーが止まっている間に選択されたアイテムは、読み込まれていないため） */
+            fun reloadCurrent() {
+                currentItem.value?.let { currentSource.value = MediaSource(it) }
             }
             // endregion
 
@@ -574,6 +572,7 @@ class PlayerActivity : UtMortalActivity() {
             override val hasNext = MutableStateFlow(false)
             override val hasPrevious = MutableStateFlow(false)
             override fun next() {
+                val itemList = itemList.value
                 if(itemList.isEmpty()) return
                 val current = currentItem.value
                 val item = if(current!=null) {
@@ -585,6 +584,7 @@ class PlayerActivity : UtMortalActivity() {
             }
 
             override fun previous() {
+                val itemList = itemList.value
                 if(itemList.isEmpty()) return
                 val current = currentItem.value
                 val item = if(current!=null) {
@@ -597,36 +597,33 @@ class PlayerActivity : UtMortalActivity() {
 
             // endregion
 
-            fun currentIndex():Int {
-                val item = currentItem.value ?: return -1
-                return itemList.indexOf(item)
-            }
-
             // region Add/Remove/Replace
 
             fun addItem(item:ItemEx) {
                 if (filter(item)) {
                     sorter.add(item)
+                    publish()
                     currentItem.value = item
                 }
             }
             fun addItemNotSelect(item:ItemEx) {
                 if (filter(item)) {
                     sorter.add(item)
+                    publish()
                 }
             }
 
             fun removeItem(itemId:Int) {
-                val index = itemList.indexOfFirst { it.id == itemId }
-                if(index>=0) {
-                    itemList.removeAt(index)
+                if (sortedItems.removeAll { it.id == itemId }) {
+                    publish()
                 }
             }
 
             fun replaceItem(item:ItemEx) {
-                val index = itemList.indexOfFirst { it.id == item.id }
+                val index = sortedItems.indexOfFirst { it.id == item.id }
                 if (index>=0) {
-                    itemList.set(index, item)
+                    sortedItems[index] = item
+                    publish()
                     if (currentItem.value==null || currentItem.value?.id == item.id) {
                         currentItem.value = item
                     }
@@ -655,37 +652,48 @@ class PlayerActivity : UtMortalActivity() {
             }
             // endregion
 
-            private inner class ItemDeletionHandler : RecyclerViewBinding.IDeletionHandler<ItemEx> {
-                override fun canDelete(item: ItemEx): Boolean {
-                    return allowDelete.value
+            // region Delete/Undo
+
+            /** 一覧から外したが、まだ削除していない（取り消せる）アイテム */
+            inner class PendingDeletion(val item: ItemEx, private val index: Int) {
+                fun commit() {
+                    logger.debug("deleted $item")
+                    viewModelScope.launch {
+                        try {
+                            metaDb.deleteFile(item)
+                        } catch (e: Throwable) {
+                            logger.error(e)
+                        }
+                    }
                 }
 
-                override fun delete(item: ItemEx): RecyclerViewBinding.IPendingDeletion {
-                    if (item == currentItem.value) {
-                        currentItem.value = null
+                fun rollback() {
+                    if (sortedItems.none { it.id == item.id }) {
+                        sortedItems.add(index.coerceIn(0, sortedItems.size), item)
+                        publish()
                     }
-                    return object : RecyclerViewBinding.IPendingDeletion {
-                        override val itemLabel: String get() = item.name
-                        override val undoButtonLabel: String? = null  // default で ok
-
-                        override fun commit() {
-                            try {
-                                logger.debug("deleted $item")
-                                viewModelScope.launch { metaDb.deleteFile(item) }
-                            } catch (e: Throwable) {
-                                logger.error(e)
-                            }
-                        }
-
-                        override fun rollback() {
-                            currentItem.value = item
-                        }
-                    }
+                    currentItem.value = item
                 }
             }
+            val pendingDeletion = MutableStateFlow<PendingDeletion?>(null)
+
+            /** 一覧から外す。実際の削除は、取り消しの受付が終わってから（PendingDeletion.commit）行う。 */
+            fun deleteItem(item: ItemEx) {
+                val index = sortedItems.indexOfFirst { it.id == item.id }
+                if (index < 0) return
+                if (item.id == currentItem.value?.id) {
+                    currentItem.value = null
+                }
+                sortedItems.removeAt(index)
+                publish()
+                pendingDeletion.value = PendingDeletion(item, index)
+            }
+
+            // endregion
 
             init {
                 currentItem.onEach { item->
+                    val itemList = itemList.value
                     val index = if(item!=null) itemList.indexOfFirst { it.id == item.id } else -1
                     val item = if (index>=0) item else null
                     if(item!=null) {
@@ -698,7 +706,7 @@ class PlayerActivity : UtMortalActivity() {
                         currentSource.value = MediaSource(item)
                         hasPrevious.value = index>0
                         hasNext.value = index<itemList.size-1
-                        ensureVisibleCommand.invoke()
+                        ensureVisible()
                     } else {
                         currentSource.value = null
                         hasNext.value = false
@@ -708,9 +716,6 @@ class PlayerActivity : UtMortalActivity() {
 
             }
         }
-
-        val currentIndex:Int
-            get() = playlist.currentIndex()
 
         private suspend fun recoverItemError(e:Throwable, item: IMediaSource): IMediaSource? {
             val cause = e.cause ?: return null
@@ -722,17 +727,27 @@ class PlayerActivity : UtMortalActivity() {
             return null
         }
 
+        /**
+         * bitmap は誰も参照を保持していないことがあるので、使い終わるまで参照を保持する。
+         */
         private fun onSnapshot(pos:Long, bitmap: RefBitmap) {
+            val source = playlist.currentItem.value ?: return
+            if (source.isPhoto) {
+                editPhoto(bitmap)
+                return
+            }
+            bitmap.addRef()
             CoroutineScope(Dispatchers.IO).launch {
-                val source = playlist.currentItem.value ?: return@launch
-                if (source.isVideo) {
+                try {
                     val newMetaData = saveSnapshot(metaDb, source.data, pos, bitmap) ?: return@launch
                     val newItem = ItemEx(newMetaData,metaDb.slotIndex.index,null)
                     withContext(Dispatchers.Main) {
                         playlist.addItemNotSelect(newItem)
                     }
-                } else {
-                    editPhotoCommand.invoke(bitmap)
+                } catch (e: Throwable) {
+                    logger.error(e)
+                } finally {
+                    bitmap.release()
                 }
             }
         }
@@ -761,6 +776,222 @@ class PlayerActivity : UtMortalActivity() {
             return item
         }
 
+        private suspend fun onDataChanged(c:DBChange) {
+            when(c.type) {
+                DBChange.Type.Add -> {
+                    val item = metaDb.itemExAt(c.itemId) ?: return
+                    playlist.addItem(item)
+                }
+                DBChange.Type.Update -> {
+                    val item = metaDb.itemExAt(c.itemId) ?: return
+                    playlist.replaceItem(item)
+                }
+                DBChange.Type.Delete -> {
+                    playlist.removeItem(c.itemId)
+                }
+                DBChange.Type.Refresh -> {
+                    playlist.updateList()
+                }
+            }
+        }
+
+        /**
+         * EditorActivity から戻ってきたときにアイテムを選択する
+         */
+        private suspend fun ensureSelectItem(name:String, update:Boolean=false) {
+            logger.debug("name=$name update=$update")
+            val item = metaDb.itemExOf(name)
+            if (item==null) {
+                logger.warn("item not found: $name")
+                return
+            }
+            if(update) {
+                playlist.replaceItem(item)
+            }
+            playlist.currentItem.value = item
+        }
+
+        fun startEditing(item:ItemEx) {
+            UtComposeTask.launch("dealItem") {
+                playerControllerModel.playerModel.stop()
+                val vm = createViewModel<ItemDialog.ItemViewModel>().apply { initFor(item) }
+                if(showDialog(ItemDialog(vm)).status.ok) {
+                    vm.saveIfNeed()
+                    val item2 = vm.item.value
+                    when (vm.nextAction) {
+                        ItemDialog.ItemViewModel.NextAction.EditItem -> editItem(item2)
+                        ItemDialog.ItemViewModel.NextAction.PurgeLocal -> metaDb.purgeLocalFile(item2)
+                        ItemDialog.ItemViewModel.NextAction.RestoreLocal -> {
+                            playlist.currentItem.value = null
+                            val host = Authentication.authAndMessage()
+                            if (host != null) {
+                                metaDb.restoreFromCloud(item2, host)
+                            }
+                        }
+                        ItemDialog.ItemViewModel.NextAction.Repair -> {
+                            val host = Authentication.authAndMessage()
+                            if (host != null) {
+                                metaDb.recoverFromCloud(item2, host)
+                            }
+                        }
+
+                        ItemDialog.ItemViewModel.NextAction.Delete -> {
+                            // Item Dialog で確認済み
+                            metaDb.deleteFile(item)
+                        }
+
+                        ItemDialog.ItemViewModel.NextAction.Merge -> {
+                            val videoList = playlist.itemList.value.filter { it.isVideo }
+                            val selected = MergeVideoDialog.show(metaDb, mediaDataSourceFactory,item2, videoList)
+                            if (selected != null && selected.size>1) {
+                                mergeVideos(selected)
+                            }
+                        }
+                        else -> {}
+                    }
+                }
+            }
+        }
+
+        private fun mergeVideos(items:List<ItemEx>) {
+            fun getMediaInputFile(item:ItemEx) : IInputMediaFile {
+                val url = metaDb.urlOf(item)
+                return url.toUri().run {
+                    when (scheme?.lowercase()) {
+                        "http", "https" -> HttpInputFile(application, url)
+                        else -> toAndroidFile(application)
+                    }
+                }
+            }
+
+            suspend fun replaceVideoFile(outFile: File, replacingItem:ItemEx, newChapterList:List<IChapter>) {
+                val targetFile = metaDb.fileOf(replacingItem)
+                if (!FileUtil.safeOverwrite(outFile, targetFile, application.cacheDir)) {
+                    throw IOException("Cannot overwrite the video file. The original files are left unchanged.")
+                }
+                // DBを更新
+                metaDb.updateFile(replacingItem, newChapterList)
+                logger.debug("overwritten.")
+            }
+
+            if (items.size<2) return
+            UtComposeTask.launch("mergeVideosRootTask") {
+                val processor = Processor()
+                val sink = io.github.toyota32k.lib.media.editor.dialog.ProgressDialog.showProgressDialog("Marging", processor)
+                val message = withContext(Dispatchers.IO) {
+                    val tempFile = File.createTempFile("SCW", ".mp4", application.cacheDir)
+                    try {
+                        val strategy = StrategyAdjuster.nearestVideoStrategy(Analyzer.analyze(getMediaInputFile(items.first())))
+                        val options = ConcatOptions.Builder()
+                            .apply {
+                                items.forEach { item->
+                                    addInput(getMediaInputFile(item)) {
+                                        addRangesMs(ChapterEditor(MutableChapterList(item.chapterList?:emptyList())).enabledRanges().map {
+                                                RangeMs(it.start, it.actualEnd(item.duration))
+                                        })
+                                    }
+                                }
+                            }
+                            .output(tempFile)
+                            .audioStrategy(PresetAudioStrategies.AACDefault)
+                            .videoStrategy(strategy)
+                            .optimize(application, true)
+                            .build()
+                        processor.concat(options, sink::onProgress).apply {
+                            if (succeeded) {
+                                // 結合成功
+                                // 先頭ファイルを置き換える
+                                val newChapters = MutableChapterList()
+                                if (subResults.size == items.size) {
+                                    val count = items.size
+                                    for (i in 0 until count) {
+                                        val s = subResults[i]
+                                        val item = items[i]
+                                        val sm = s.soughtMap ?: continue
+                                        val cl = item.chapterList ?: continue
+                                        val newChapter = ChapterEditorHandler.correctChapterList(sm, ChapterList(cl))
+                                        newChapter.forEach { newChapters.addChapter(it) }
+                                    }
+                                }
+                                replaceVideoFile(tempFile, items.first(), newChapters.chapters)
+                                // それ以外のファイルは削除する（置き換えに失敗したら例外が投げられ、ここには来ない）
+                                items.drop(1).forEach { metaDb.deleteFile(it) }
+                            } else {
+                                throw exception ?: CancellationException()
+                            }
+                        }
+                        null
+                    } catch(e:Throwable) {
+                        if (e is CancellationException) {
+                            null
+                        } else {
+                            logger.error(e)
+                            e.message?.takeIf { it.isNotBlank() } ?: "Cannot merge the video files. (${e.javaClass.simpleName})"
+                        }
+                    } finally {
+                        sink.complete()
+                        tempFile.safeDelete()
+                    }
+                }
+                if (message != null) {
+                    showConfirmMessageBox("Error", message)
+                }
+            }
+        }
+
+        private fun editPhoto(bitmap:RefBitmap, visibleAreaParams: VisibleAreaParams = zoomState.visibleAreaParams) {
+            // 実行中なら launch しても何も行われず、参照を解放できないので、先に調べる
+            if (UtComposeTaskManager.isRunning("editPhoto")) return
+            // launch が始まる前に呼び出し元が release() しても recycle() されないよう、先に参照を確保する
+            bitmap.addRef()
+            UtComposeTask.launch("editPhoto") {
+                try {
+                    SnapshotDialog.showBitmap(bitmap, visibleAreaParams)?.use { cropped ->
+                        val bmp = cropped.bitmap?.takeIf { it.hasBitmap } ?: return@use
+                        maskParams = cropped.maskParams
+                        playlist.updateCurrentPhoto(bmp)
+                    }
+                } finally {
+                    bitmap.release()
+                }
+            }
+        }
+
+        private suspend fun UtComposeTask.editItem(item:ItemEx) {
+            if (item.isVideo) {
+                saveCurrentSelection()
+                playlist.currentItem.value = null
+                playerControllerModel.playerModel.killPlayer()
+                val name = launchForResult(EditorActivity.Contract(), item.name)
+                logger.debug("returned from EditorActivity, name=$name")
+                ensureSelectItem(item.name, name != null)
+            } else {
+                val bitmap = playerControllerModel.playerModel.shownBitmap.value?.takeIf { it.hasBitmap } ?: return
+                editPhoto(bitmap, maskParams ?: IDENTITY)
+            }
+        }
+
+        init {
+            DBChange.observable.onEach(::onDataChanged).launchIn(viewModelScope)
+            // アイテムを切り替えたり、回転したりしたら、拡大とスクロールを元に戻す
+            playlist.currentItem.onEach { zoomState.reset() }.launchIn(viewModelScope)
+            playerControllerModel.playerModel.rotation.onEach { zoomState.reset() }.launchIn(viewModelScope)
+            playerControllerModel.windowMode.onEach { mode ->
+                logger.debug("windowMode=$mode")
+                playerControllerModel.showControlPanel.value = mode != PlayerControllerModel.WindowMode.FULLSCREEN
+            }.launchIn(viewModelScope)
+            listMode.onEach {
+                if (Settings.PlayListSetting.listMode != it) {
+                    Settings.PlayListSetting.listMode = it
+                    playlist.updateList()
+                }
+            }.launchIn(viewModelScope)
+            viewModelScope.launch {
+                playlist.updateList(true)
+                restoreCurrentSelection()
+            }
+        }
+
         override fun onCleared() {
             super.onCleared()
             saveCurrentSelection()
@@ -769,390 +1000,27 @@ class PlayerActivity : UtMortalActivity() {
         }
     }
 
-    private val editorActivityBroker = EditorActivity.Broker(this)
     private val viewModel by viewModels<PlayerViewModel>()
-    lateinit var controls: ActivityPlayerBinding
-    val binder = Binder()
 
-    // Manipulation Handling
-    private val gestureInterpreter: UtGestureInterpreter = UtGestureInterpreter(SCApplication.instance, enableScaleEvent = true)
-    private val manipulationTarget by lazy { ManipulationTargetImpl(controls.mediaPlayerView.manipulationTarget) }
-    private val manipulationAgent by lazy { UtManipulationAgent(manipulationTarget) }
-
-    private val compatBackKeyDispatcher = CompatBackKeyDispatcher()
     override fun onCreate(savedInstanceState: Bundle?) {
-        Settings.Design.applyToActivity(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        Settings.initialize(application)
-
-        controls = ActivityPlayerBinding.inflate(layoutInflater)
-        setContentView(controls.root)
-        setupWindowInsetsListener(controls.player, UtDialogConfig.SystemZone.SYSTEM_BARS)
-        hideActionBar()
-        hideStatusBar()
-
-        // アイテム毎にDrawableを作る。
-        // １つのDrawableをアイテム間で共用していると、isSelected で tint を変更すると、意図せず、他のアイテムの表示も変わってしまう。
-//        fun icPhoto() = AppCompatResources.getDrawable(this, R.drawable.ic_type_photo)!!
-//        fun icVideo() = AppCompatResources.getDrawable(this, R.drawable.ic_type_video)!!
-//        fun icMarkStar() = AppCompatResources.getDrawable(this, Mark.Star.iconId)!!
-//        fun icMarkFlag() = AppCompatResources.getDrawable(this, Mark.Flag.iconId)!!
-//        fun icMarkCheck() = AppCompatResources.getDrawable(this, Mark.Check.iconId)!!
-//        fun icRating1() = AppCompatResources.getDrawable(this, Rating.Rating1.icon)!!
-//        fun icRating2() = AppCompatResources.getDrawable(this, Rating.Rating2.icon)!!
-//        fun icRating3() = AppCompatResources.getDrawable(this, Rating.Rating3.icon)!!
-//        fun icRating4() = AppCompatResources.getDrawable(this, Rating.Rating4.icon)!!
-//        fun icCloud() = AppCompatResources.getDrawable(this, R.drawable.ic_cloud)!!
-//        fun icCloudFull() = AppCompatResources.getDrawable(this, R.drawable.ic_cloud_full)!!
-//
-//        controls.listView.addItemDecoration(DividerItemDecoration(this, LinearLayoutManager(this).orientation))
-
-        binder.owner(this)
-            .apply { controls.itemListView.bindViewModel(viewModel.playlist, this) }
-            .materialRadioButtonGroupBinding(controls.listMode, viewModel.listMode, ListMode.IDResolver)
-            .visibilityBinding(controls.safeGuard, viewModel.blockingAt.map { it>0 }, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-            .bindCommand(viewModel.ensureVisibleCommand,this::ensureVisible)
-            .bindCommand(viewModel.gotoTopCommand, controls.gotoTopButton)
-            .bindCommand(viewModel.gotoBottomCommand, controls.gotoBottomButton)
-            .bindCommand(viewModel.playlistSettingCommand, controls.listSettingButton)
-            .bindCommand(viewModel.editPhotoCommand, this::editPhoto)
-            .observe(viewModel.playlist.currentItem) { _ ->
-                manipulationAgent.resetScrollAndScale()
-            }
-            .headlessBinding(viewModel.playerControllerModel.playerModel.rotation) {
-                manipulationAgent.resetScroll()
-            }
-            .add {
-                viewModel.playerControllerModel.windowMode.disposableObserve(this, ::onWindowModeChanged)
-            }
-            .observe(viewModel.listMode) { listMode->
-                if (Settings.PlayListSetting.listMode != listMode) {
-                    Settings.PlayListSetting.listMode = listMode
-                }
-                viewModel.playlist.updateList()
-            }
-            .bindCommand(viewModel.playlist.commandActionOnItem) { item->
-                startEditing(item)
-            }
-
-        controls.mediaPlayerView.bindViewModel(viewModel.playerControllerModel, binder)
-
-        gestureInterpreter.setup(this, controls.viewerArea) {
-            onScroll(manipulationAgent::onScroll)
-            onScale(manipulationAgent::onScale)
-            onTap { viewModel.playerControllerModel.playerModel.togglePlay() }
-            onDoubleTap { manipulationAgent.resetScrollAndScale() }
-            onLongTap { window.setSecureMode() }
-            onFlickVertical { event->
-                if(viewModel.playerControllerModel.windowMode.value == PlayerControllerModel.WindowMode.FULLSCREEN) {
-                    viewModel.playerControllerModel.showControlPanel.value = event.direction == Direction.Start
-                }
-            }
-        }
-
         window.addFlags(
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON  // スリープしない
             or WindowManager.LayoutParams.FLAG_SECURE  // キャプチャーを禁止（タスクマネージャで見えないようにする）
         )
-
-        DBChange.observable.onEach(::onDataChanged).launchIn(lifecycleScope)
-
-        // Back Key の動作をカスタマイズ
-        compatBackKeyDispatcher.register(this) {
-            if (viewModel.playerControllerModel.windowMode.value == PlayerControllerModel.WindowMode.FULLSCREEN) {
-                viewModel.playerControllerModel.setWindowMode(PlayerControllerModel.WindowMode.NORMAL)
-            } else {
-                finish()
-            }
-        }
-
-        if (savedInstanceState==null) {
-            lifecycleScope.launch {
-                viewModel.playlist.updateList(true)
-                viewModel.restoreCurrentSelection()
-            }
-        }
-    }
-
-    private suspend fun onDataChanged(c:DBChange) {
-        when(c.type) {
-            DBChange.Type.Add -> {
-                val item = viewModel.metaDb.itemExAt(c.itemId) ?: return
-                viewModel.playlist.addItem(item)
-            }
-            DBChange.Type.Update -> {
-                val item = viewModel.metaDb.itemExAt(c.itemId) ?: return
-                viewModel.playlist.replaceItem(item)
-            }
-            DBChange.Type.Delete -> {
-                viewModel.playlist.removeItem(c.itemId)
-            }
-            DBChange.Type.Refresh -> {
-                viewModel.playlist.updateList()
-            }
-        }
-    }
-
-    private fun ensureVisible() {
-        val index = viewModel.currentIndex
-        if(index>=0) {
-            controls.itemListView.ensureVisible(index)
-        }
-    }
-
-    /**
-     * EditorActivity から戻ってきたときにアイテムを選択する
-     */
-    private suspend fun ensureSelectItem(name:String, update:Boolean=false) {
-        logger.debug("name=$name update=$update")
-        val item = viewModel.metaDb.itemExOf(name)
-        if (item==null) {
-            logger.warn("item not found: $name")
-            return
-        }
-        if(update) {
-            viewModel.playlist.replaceItem(item)
-        }
-        viewModel.playlist.currentItem.value = item
-    }
-
-    private fun startEditing(item:ItemEx) {
-        UtImmortalTask.launchTask("dealItem") {
-            viewModel.playerControllerModel.commandPause.invoke()
-            val vm = createViewModel<ItemDialog.ItemViewModel> { initFor(item) }
-            if(showDialog(taskName) { ItemDialog() }.status.ok) {
-                vm.saveIfNeed()
-                val item2 = vm.item.value
-                when (vm.nextAction) {
-                    ItemDialog.ItemViewModel.NextAction.EditItem -> editItem(item2)
-                    ItemDialog.ItemViewModel.NextAction.PurgeLocal -> viewModel.metaDb.purgeLocalFile(item2)
-                    ItemDialog.ItemViewModel.NextAction.RestoreLocal -> {
-                        viewModel.playlist.currentItem.value = null
-                        val host = Authentication.authAndMessage()
-                        if (host != null) {
-                            viewModel.metaDb.restoreFromCloud(item2, host)
-                        }
-                    }
-                    ItemDialog.ItemViewModel.NextAction.Repair -> {
-                        val host = Authentication.authAndMessage()
-                        if (host != null) {
-                            viewModel.metaDb.recoverFromCloud(item2, host)
-                        }
-                    }
-
-                    ItemDialog.ItemViewModel.NextAction.Delete -> {
-                        // Item Dialog で確認済み
-                        viewModel.metaDb.deleteFile(item)
-                    }
-
-                    ItemDialog.ItemViewModel.NextAction.Merge -> {
-                        val videoList = viewModel.playlist.itemList.filter { it.isVideo }
-                        val selected = MergeVideoDialog.show(viewModel.metaDb, viewModel.mediaDataSourceFactory,item2, videoList)
-                        if (selected != null && selected.size>1) {
-                            mergeVideos(selected)
-                        }
-                    }
-                    else -> {}
-                }
-            }
-        }
-    }
-
-    private fun mergeVideos(items:List<ItemEx>) {
-        fun getMediaInputFile(item:ItemEx) : IInputMediaFile {
-            val url = viewModel.metaDb.urlOf(item)
-            return url.toUri().run {
-                when (scheme?.lowercase()) {
-                    "http", "https" -> HttpInputFile(applicationContext, url)
-                    else -> toAndroidFile(applicationContext)
-                }
-            }
-        }
-
-        suspend fun replaceVideoFile(outFile: File, replacingItem:ItemEx, newChapterList:List<IChapter>) {
-            val targetFile = viewModel.metaDb.fileOf(replacingItem)
-            if (FileUtil.safeOverwrite(applicationContext, outFile, targetFile)) {
-                // DBを更新
-                viewModel.metaDb.updateFile(replacingItem, newChapterList)
-                logger.debug("overwritten.")
-            } else {
-                logger.error("cannot overwrite")
-            }
-        }
-
-        if (items.size<2) return
-        UtImmortalTask.launchTask("mergeVideosRootTask") {
-            val processor = Processor()
-            val sink = io.github.toyota32k.lib.media.editor.dialog.ProgressDialog.showProgressDialog("Marging", processor)
-            val message = withContext(Dispatchers.IO) {
-                val tempFile = File.createTempFile("SCW", ".mp4", applicationContext.cacheDir)
-                try {
-                    val strategy = StrategyAdjuster.nearestVideoStrategy(Analyzer.analyze(getMediaInputFile(items.first())))
-                    val options = ConcatOptions.Builder()
-                        .apply {
-                            items.forEach { item->
-                                addInput(getMediaInputFile(item)) {
-                                    addRangesMs(ChapterEditor(MutableChapterList(item.chapterList?:emptyList())).enabledRanges().map {
-                                            RangeMs(it.start, it.actualEnd(item.duration))
-                                    })
-                                }
-                            }
-                        }
-                        .output(tempFile)
-                        .audioStrategy(PresetAudioStrategies.AACDefault)
-                        .videoStrategy(strategy)
-                        .optimize(applicationContext, true)
-                        .build()
-                    processor.concat(options, sink::onProgress).apply {
-                        if (succeeded) {
-                            // 結合成功
-                            // 先頭ファイルを置き換える
-                            val newChapters = MutableChapterList()
-                            if (subResults.size == items.size) {
-                                val count = items.size
-                                for (i in 0 until count) {
-                                    val s = subResults[i]
-                                    val item = items[i]
-                                    val sm = s.soughtMap ?: continue
-                                    val cl = item.chapterList ?: continue
-                                    val newChapter = ChapterEditorHandler.correctChapterList(sm, ChapterList(cl))
-                                    newChapter.forEach { newChapters.addChapter(it) }
-                                }
-                            }
-                            replaceVideoFile(tempFile, items.first(), newChapters.chapters)
-                            // それ以外のファイルは削除する
-                            items.drop(1).forEach { viewModel.metaDb.deleteFile(it) }
-                        } else {
-                            throw exception ?: CancellationException()
-                        }
-                    }
-                    null
-                } catch(e:Throwable) {
-                    if (e !is CancellationException) {
-                        logger.error(e)
-                        null
+        window.hideSystemBars()
+        setContent {
+            AppScreen {
+                // Back Key の動作をカスタマイズ
+                BackHandler {
+                    if (viewModel.playerControllerModel.windowMode.value == PlayerControllerModel.WindowMode.FULLSCREEN) {
+                        viewModel.playerControllerModel.setWindowMode(PlayerControllerModel.WindowMode.NORMAL)
                     } else {
-                        e.message ?: "error on merging files"
+                        finish()
                     }
-                } finally {
-                    sink.complete()
-                    tempFile.safeDelete()
                 }
-            }
-            if (message != null) {
-                showConfirmMessageBox("Error", message)
-            }
-        }
-    }
-
-    private fun editPhoto(bitmap:RefBitmap, visibleAreaParams: VisibleAreaParams?=null) {
-        UtImmortalTask.launchTask("editPhoto") {
-            bitmap.addRef()
-            try {
-                SnapshotDialog.showBitmap(bitmap, visibleAreaParams ?: controls.mediaPlayerView.visibleAreaParams)?.use { cropped ->
-                    val bmp = cropped.bitmap?.takeIf { it.hasBitmap } ?: return@use
-                    PlayerViewModel.maskParams = cropped.maskParams
-//                manipulationAgent.resetScrollAndScale()
-                    viewModel.playlist.updateCurrentPhoto(bmp)
-                }
-            } finally {
-                bitmap.release()
-            }
-        }
-    }
-
-    private fun IUtImmortalTask.editItem(item:ItemEx) {
-        if (item.isVideo) {
-            viewModel.saveCurrentSelection()
-            viewModel.playlist.currentItem.value = null
-            viewModel.playerControllerModel.playerModel.killPlayer()
-            controls.mediaPlayerView.dissociatePlayer()
-            UtImmortalTask.launchTask("editVideo") {
-                val name = editorActivityBroker.invoke(item.name)
-                (getActivity() as? PlayerActivity)?.let { _ ->
-                    logger.debug("returned from EditorActivity, name=$name")
-                    ensureSelectItem(item.name, name != null)
-                }
-            }
-        } else {
-            val bitmap = viewModel.playerControllerModel.playerModel.shownBitmap.value?.takeIf { it.hasBitmap } ?: return
-            editPhoto(bitmap, PlayerViewModel.maskParams ?: IDENTITY)
-        }
-    }
-
-    /**
-     * SimpleManipulationTarget（VideoPlayerView#manipulationTarget） に、paging用のメンバー実装を追加するクラス
-     */
-    inner class ManipulationTargetImpl(val playerManipulationTarget: IUtManipulationTarget) : IUtManipulationTarget by playerManipulationTarget {
-        override val overScrollX: Float
-            get() = 0.3f
-        override val overScrollY: Float
-            get() = 0f
-        override val pageOrientation:EnumSet<Orientation> = EnumSet.of(Orientation.Horizontal)
-        override fun changePage(orientation: Orientation, dir: Direction): Boolean {
-            return if(orientation== Orientation.Horizontal) {
-                when(dir) {
-                    Direction.Start-> viewModel.playlist.hasPrevious.value.onTrue { viewModel.playlist.previous() }
-                    Direction.End-> viewModel.playlist.hasNext.value.onTrue { viewModel.playlist.next() }
-                }
-            } else false
-        }
-
-        override fun hasNextPage(orientation: Orientation, dir: Direction): Boolean {
-            return if(orientation== Orientation.Horizontal) {
-                when(dir) {
-                    Direction.Start-> viewModel.playlist.hasPrevious.value
-                    Direction.End-> viewModel.playlist.hasNext.value
-                }
-            } else false
-        }
-    }
-
-//    /**
-//     * スワイプによるアイテム削除用i/fの実装
-//     */
-//    private inner class ItemDeletionHandler : RecyclerViewBinding.IDeletionHandler<ItemEx> {
-//        override fun canDelete(item: ItemEx):Boolean {
-//            return viewModel.allowDelete.value
-//        }
-//        override fun delete(item: ItemEx):RecyclerViewBinding.IPendingDeletion {
-//            if(item == viewModel.playlist.currentSelection.value) {
-//                viewModel.playlist.select(null)
-//            }
-//            return object:RecyclerViewBinding.IPendingDeletion {
-//                override val itemLabel: String get() = item.name
-//                override val undoButtonLabel: String? = null  // default で ok
-//
-//                override fun commit() {
-//                    try {
-//                        logger.debug("deleted $item")
-//                        lifecycleScope.launch { viewModel.metaDb.deleteFile(item) }
-//                    } catch(e:Throwable) {
-//                        logger.error(e)
-//                    }
-//                }
-//
-//                override fun rollback() {
-//                    viewModel.playlist.select(item)
-//                }
-//            }
-//        }
-//
-//
-//    }
-//    private val itemDeletionHandler = ItemDeletionHandler()
-
-    private fun onWindowModeChanged(mode:PlayerControllerModel.WindowMode) {
-        logger.debug("windowMode=$mode")
-        when(mode) {
-            PlayerControllerModel.WindowMode.FULLSCREEN -> {
-                controls.listPanel.visibility = View.GONE
-                viewModel.playerControllerModel.showControlPanel.value = false
-            }
-            else-> {
-                controls.listPanel.visibility = View.VISIBLE
-                viewModel.playerControllerModel.showControlPanel.value = true
+                PlayerScreen(viewModel) { window.setSecureMode() }
             }
         }
     }
@@ -1175,7 +1043,7 @@ class PlayerActivity : UtMortalActivity() {
             viewModel.blockingAt.value = 0
             if (viewModel.playerControllerModel.playerModel.revivePlayer()) {
                 viewModel.playlist.updateList()
-                controls.mediaPlayerView.associatePlayer()
+                viewModel.playlist.reloadCurrent()
             } else if (viewModel.playingBeforeBlocked.value) {
                 viewModel.playingBeforeBlocked.value = false
                 viewModel.playerControllerModel.playerModel.play()
@@ -1185,8 +1053,9 @@ class PlayerActivity : UtMortalActivity() {
         lifecycleScope.launch {
             if (System.currentTimeMillis() - viewModel.blockingAt.value > 3000) {
                 passwordCanceller?.cancel()
-                passwordCanceller = PasswordDialog.createCanceller()
-                if (PasswordDialog.checkPassword("Player", passwordCanceller!!, SlotSettings.currentSlotIndex)) {
+                val canceller = PasswordDialog.createCanceller()
+                passwordCanceller = canceller
+                if (PasswordDialog.checkPassword("Player", canceller, SlotSettings.currentSlotIndex)) {
                     afterUnblocked()
                 } else {
                     logger.error("Incorrect Password")
@@ -1197,5 +1066,131 @@ class PlayerActivity : UtMortalActivity() {
                 afterUnblocked()
             }
         }
+    }
+}
+
+@Composable
+private fun PlayerScreen(viewModel: PlayerActivity.PlayerViewModel, onLongPress: () -> Unit) {
+    val controllerModel = viewModel.playerControllerModel
+    val windowMode by controllerModel.windowMode.collectAsState()
+    val blockingAt by viewModel.blockingAt.collectAsState()
+    val currentSource by viewModel.playlist.currentSource.collectAsState()
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxSize().background(colors.outline)) {
+        Row(Modifier.fillMaxSize().systemBarsPadding()) {
+            if (windowMode != PlayerControllerModel.WindowMode.FULLSCREEN) {
+                PlayListPanel(viewModel, Modifier.width(340.dp).fillMaxHeight().background(colors.surface))
+                Spacer(Modifier.width(1.dp))
+            }
+            // 表示するものがなくなったら（選択中のアイテムを削除したときなど）、作り直して、前の動画の画像が残らないようにする
+            key(currentSource == null) {
+                VideoPlayer(
+                    controllerModel,
+                    Modifier.weight(1f).fillMaxHeight(),
+                    zoomState = viewModel.zoomState,
+                    playerBackground = colors.surfaceBright,
+                    panelBackground = colors.surface.copy(alpha = 0.5f),
+                    panelContentColor = colors.tertiary,
+                    onTap = { controllerModel.playerModel.togglePlay() },
+                    onDoubleTap = { viewModel.zoomState.reset() },
+                    onLongPress = { onLongPress() },
+                    onFlickVertical = {
+                        if (controllerModel.windowMode.value == PlayerControllerModel.WindowMode.FULLSCREEN) {
+                            controllerModel.showControlPanel.value = it == Direction.Start
+                        }
+                    },
+                    // 左へのフリックで次、右へのフリックで前のアイテムへ
+                    onFlickHorizontal = {
+                        when (it) {
+                            Direction.Start -> if (viewModel.playlist.hasNext.value) viewModel.playlist.next()
+                            Direction.End -> if (viewModel.playlist.hasPrevious.value) viewModel.playlist.previous()
+                        }
+                    },
+                )
+            }
+        }
+        if (blockingAt > 0) {
+            SafeGuard()
+        }
+    }
+}
+
+@Composable
+private fun PlayListPanel(viewModel: PlayerActivity.PlayerViewModel, modifier: Modifier) {
+    val playlist = viewModel.playlist
+    val listMode by viewModel.listMode.collectAsState()
+    val items by playlist.itemList.collectAsState()
+    val current by playlist.currentItem.collectAsState()
+    val allowDelete by viewModel.allowDelete.collectAsState()
+    val ensureVisibleRequest by viewModel.ensureVisibleRequest.collectAsState()
+    val pendingDeletion by playlist.pendingDeletion.collectAsState()
+    val listState = rememberLazyListState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(ensureVisibleRequest) {
+        val item = playlist.currentItem.value ?: return@LaunchedEffect
+        listState.scrollToShow(playlist.itemList.value.indexOfFirst { it.id == item.id })
+    }
+    LaunchedEffect(pendingDeletion) {
+        val deletion = pendingDeletion ?: return@LaunchedEffect
+        var undo = false
+        try {
+            // 次のアイテムを削除したときや、画面を閉じたときは、キャンセルされる
+            withTimeoutOrNull(UNDO_DURATION) {
+                undo = snackbarHostState.showSnackbar(deletion.item.name, "Undo", duration = SnackbarDuration.Indefinite) == SnackbarResult.ActionPerformed
+            }
+        } finally {
+            playlist.pendingDeletion.compareAndSet(deletion, null)
+            if (undo) deletion.rollback() else deletion.commit()
+        }
+    }
+
+    Box(modifier) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ToggleGroup(
+                    listOf(PlayerActivity.ListMode.ALL, PlayerActivity.ListMode.VIDEO, PlayerActivity.ListMode.PHOTO),
+                    listMode, { viewModel.listMode.value = it }, Modifier.weight(1f),
+                ) {
+                    when (it) {
+                        PlayerActivity.ListMode.ALL -> Icon(painterResource(R.drawable.ic_media_all), stringResource(R.string.list_all))
+                        PlayerActivity.ListMode.VIDEO -> Icon(painterResource(R.drawable.ic_media_video), stringResource(R.string.list_videos))
+                        PlayerActivity.ListMode.PHOTO -> Icon(painterResource(R.drawable.ic_media_photo), stringResource(R.string.list_photos))
+                    }
+                }
+                HeaderButton(R.drawable.ic_up, R.string.top, MaterialTheme.colorScheme.secondary, viewModel::gotoTop)
+                HeaderButton(R.drawable.ic_down, R.string.bottom, MaterialTheme.colorScheme.secondary, viewModel::gotoBottom)
+                HeaderButton(R.drawable.ic_sort, R.string.playlist_option_title, MaterialTheme.colorScheme.primary, viewModel::showPlaylistOptions)
+            }
+            ItemList(
+                items, current,
+                onTap = {
+                    // 選択中のアイテムをもう一度タップすると、アイテムの操作を選ぶダイアログを開く
+                    if (playlist.currentItem.value == it) viewModel.startEditing(it) else playlist.currentItem.value = it
+                },
+                onLongPress = {
+                    playlist.currentItem.value = it
+                    viewModel.startEditing(it)
+                },
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                listState = listState,
+                canDelete = { allowDelete },
+                onDelete = playlist::deleteItem,
+            )
+        }
+        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter)) { data ->
+            // タップすると、待たずに削除を確定する
+            Snackbar(data, Modifier.clickable { data.dismiss() })
+        }
+    }
+}
+
+/** 削除を取り消せる時間 */
+private const val UNDO_DURATION = 2750L
+
+@Composable
+private fun HeaderButton(@DrawableRes icon: Int, @StringRes description: Int, tint: Color, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.size(40.dp)) {
+        Icon(painterResource(icon), stringResource(description), tint = tint)
     }
 }

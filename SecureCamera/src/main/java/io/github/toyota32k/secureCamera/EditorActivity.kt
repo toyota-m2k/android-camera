@@ -6,11 +6,26 @@ import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.application
 import androidx.lifecycle.lifecycleScope
@@ -18,17 +33,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import io.github.toyota32k.binder.Binder
-import io.github.toyota32k.binder.VisibilityBinding
-import io.github.toyota32k.binder.observe
-import io.github.toyota32k.binder.visibilityBinding
-import io.github.toyota32k.dialog.UtDialogConfig
-import io.github.toyota32k.dialog.broker.UtActivityBroker
-import io.github.toyota32k.dialog.mortal.UtMortalActivity
-import io.github.toyota32k.dialog.task.IUtImmortalTask
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.getActivity
-import io.github.toyota32k.dialog.task.showOkCancelMessageBox
+import io.github.toyota32k.compose.dialog.UtComposeTask
+import io.github.toyota32k.compose.dialog.showConfirmMessageBox
+import io.github.toyota32k.compose.dialog.showOkCancelMessageBox
 import io.github.toyota32k.lib.media.editor.dialog.SliderPartition
 import io.github.toyota32k.lib.media.editor.dialog.SliderPartitionDialog
 import io.github.toyota32k.lib.media.editor.handler.save.GenericSaveFileHandler
@@ -44,6 +51,8 @@ import io.github.toyota32k.lib.media.editor.model.IVideoSourceInfo
 import io.github.toyota32k.lib.media.editor.model.MaskCoreParams
 import io.github.toyota32k.lib.media.editor.model.MediaEditorModel
 import io.github.toyota32k.lib.media.editor.model.VideoSaveMode
+import io.github.toyota32k.lib.media.editor.view.EditorPlayerView
+import io.github.toyota32k.lib.media.editor.view.rememberEditorZoomState
 import io.github.toyota32k.lib.player.model.IChapter
 import io.github.toyota32k.lib.player.model.IMediaMetadataRetrieverSource
 import io.github.toyota32k.lib.player.model.IMediaSource
@@ -65,7 +74,8 @@ import io.github.toyota32k.media.lib.types.RangeMs
 import io.github.toyota32k.secureCamera.client.NetClient
 import io.github.toyota32k.secureCamera.client.OkHttpInputFile
 import io.github.toyota32k.secureCamera.client.auth.Authentication
-import io.github.toyota32k.secureCamera.databinding.ActivityEditorBinding
+import io.github.toyota32k.secureCamera.compose.AppScreen
+import io.github.toyota32k.secureCamera.compose.SafeGuard
 import io.github.toyota32k.secureCamera.db.ItemEx
 import io.github.toyota32k.secureCamera.db.MetaDB
 import io.github.toyota32k.secureCamera.dialog.DetailMessageDialog
@@ -73,32 +83,33 @@ import io.github.toyota32k.secureCamera.dialog.PasswordDialog
 import io.github.toyota32k.secureCamera.dialog.ReportTextDialog
 import io.github.toyota32k.secureCamera.settings.Settings
 import io.github.toyota32k.secureCamera.settings.SlotSettings
-import io.github.toyota32k.secureCamera.utils.FileUtil.safeDeleteFile
+import io.github.toyota32k.secureCamera.utils.FileUtil
+import io.github.toyota32k.secureCamera.utils.hideSystemBars
 import io.github.toyota32k.secureCamera.utils.setSecureMode
 import io.github.toyota32k.utils.TimeSpan
-import io.github.toyota32k.utils.android.CompatBackKeyDispatcher
 import io.github.toyota32k.utils.android.RefBitmap
 import io.github.toyota32k.utils.android.UtJavaFile
-import io.github.toyota32k.utils.android.hideActionBar
-import io.github.toyota32k.utils.android.hideStatusBar
-import io.github.toyota32k.utils.gesture.UtScaleGestureManager
+import java.io.File
+import java.io.IOException
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.Date
-import java.util.Locale
-import java.util.concurrent.atomic.AtomicLong
-import kotlin.time.Duration.Companion.seconds
 
-class EditorActivity : UtMortalActivity() {
+class EditorActivity : ComponentActivity() {
     class EditorViewModel(application: Application) : AndroidViewModel(application), ISourceToInputMediaFile {
         val metaDb = MetaDB[SlotSettings.currentSlotIndex]
         val okhttpDataSource = OkHttpDataSource.Factory(NetClient.motherClient)
@@ -188,49 +199,42 @@ class EditorActivity : UtMortalActivity() {
             return getInputMediaFile(source.uri)
         }
 
-        fun safeOverwrite(srcFile: File, dstFile:File):Boolean {
-            if (!dstFile.exists()) {
-                // 出力ファイルが存在しなければ、単なるリネームでok
-                return try {
-                    srcFile.renameTo(dstFile)
-                    true
-                } catch(e: Throwable) {
-                    logger.error(e, "cannot overwrite by rename")
-                    false
-                }
+        /**
+         * 編集結果のファイルを保存する。失敗したときは例外を投げる（元のファイルは変更されない）。
+         */
+        private fun overwriteOrThrow(srcFile: File, dstFile: File) {
+            if (!FileUtil.safeOverwrite(srcFile, dstFile, application.cacheDir)) {
+                throw IOException("Cannot save the video file. The original file is left unchanged.")
             }
-            // dstをバックアップ
-            val bakFile = File(application.cacheDir ?: throw java.lang.IllegalStateException("no cacheDir"), "tc-backup").apply { safeDeleteFile(this) }
-            try {
-                dstFile.renameTo(bakFile)
-            } catch (e:Throwable) {
-                logger.error(e, "cannot backup")
-                return false
-            }
-            safeDeleteFile(dstFile) // すでに存在しないはずだが念のため
+        }
 
-            // src を dstにリネーム
-            try {
-                srcFile.renameTo(dstFile)
-                return true
-            } catch(e:Throwable) {
-                logger.error(e, "cannot rename")
-                try {
-                    // リネームに失敗したらコピーも試す
-                    srcFile.copyTo(dstFile)
-                    return true
-                } catch (e:Throwable) {
-                    // リネームもコピーも失敗したら、backup ファイルから復元する。
-                    logger.error(e, "cannot copy")
-                    bakFile.renameTo(dstFile)
-                    return false
-                }
-            } finally {
-                safeDeleteFile(bakFile)
+        private suspend fun showSaveError(e: Throwable) {
+            logger.error(e)
+            UtComposeTask.awaitResult("saveErrorMessageTask") {
+                showConfirmMessageBox("Error", e.message?.takeIf { it.isNotBlank() } ?: "Cannot save the video file. (${e.javaClass.simpleName})")
             }
         }
 
         val finishEditing = MutableStateFlow<ItemEx?>(null)
+
+        enum class LoadingState { LOADING, READY, FAILED }
+        /** 編集対象の読み込み状態 */
+        val loadingState = MutableStateFlow(LoadingState.LOADING)
+        private var loadingStarted = false
+
+        /** 編集対象を読み込む（Activity が作り直されても、読み込むのは 1 回だけ） */
+        fun load(name: String?) {
+            if (loadingStarted) return
+            loadingStarted = true
+            viewModelScope.launch {
+                loadingState.value = try {
+                    if (name != null && loadEditingParams(name)) LoadingState.READY else LoadingState.FAILED
+                } catch (e: Throwable) {
+                    logger.error(e)
+                    LoadingState.FAILED
+                }
+            }
+        }
 
         private fun clearDirty() {
             editorModel.chapterEditorHandler.clearDirty()
@@ -239,25 +243,26 @@ class EditorActivity : UtMortalActivity() {
         private suspend fun replaceVideoFile(outFile: UtJavaFile, replacingItem:ItemEx, newChapterList:List<IChapter>) {
             val targetFile = metaDb.fileOf(replacingItem)
             val newFile = outFile.path
-            if (safeOverwrite(newFile, targetFile)) {
-                // onPause で、saveChapterされないようダーティフラグをクリアしておく
-                clearDirty()
+            overwriteOrThrow(newFile, targetFile)
+            // onPause で、saveChapterされないようダーティフラグをクリアしておく
+            clearDirty()
 
-                // DBを更新
-                finishEditing.value = metaDb.updateFile(replacingItem, newChapterList)
-                logger.debug("overwritten.")
-            } else {
-                logger.error("cannot overwrite")
-            }
+            // DBを更新
+            finishEditing.value = metaDb.updateFile(replacingItem, newChapterList)
+            logger.debug("overwritten.")
         }
 
-        private suspend fun addVideoFileAt(pos:Long, headTime:Long, outFile: UtJavaFile, newChapterList:List<IChapter>) {
+        /** @return 追加したファイルの名前 */
+        private suspend fun addVideoFileAt(pos:Long, headTime:Long, outFile: UtJavaFile, newChapterList:List<IChapter>):String {
             val date = headTime + pos
             val file = metaDb.createVideoFile(Date(date))
-            safeOverwrite(outFile.path, file)
-            val newItem = metaDb.register(file.name)!!
+            overwriteOrThrow(outFile.path, file)
+            val newItem = metaDb.register(file.name) ?: run {
+                FileUtil.safeDeleteFile(file)
+                throw IOException("Cannot register the video file.")
+            }
             metaDb.setChaptersFor(newItem, newChapterList)
-
+            return file.name
         }
 
         suspend fun onVideoSaved(result:ISaveResult) {
@@ -295,6 +300,8 @@ class EditorActivity : UtMortalActivity() {
                                 addVideoFileAt(pos, headTime, outFile, newChapterList)
                             }
                         }
+                    } catch(e: IOException) {
+                        showSaveError(e)
                     } finally {
                         outFile.safeDelete()
                     }
@@ -309,47 +316,44 @@ class EditorActivity : UtMortalActivity() {
                     try {
                         val replacingItem = targetItem ?: throw IllegalStateException("no target")
                         val headTime = replacingItem.creationDate
-                        if (result.succeeded && UtImmortalTask.awaitTaskResult("splittingMessageTask") {
+                        if (result.succeeded && UtComposeTask.awaitResult("splittingMessageTask") {
                                 showOkCancelMessageBox(
                                     "Split File",
                                     "Split into $count files.\nAre you sure to replace these files?"
                                 )
                             }) {
-                            var firstItem: ItemEx? = null
-                            for (i in 0 until count) {
-                                val r = result.results[i]
-                                val output = (r.outputFile as AndroidFile).utFile as UtJavaFile
-                                val (name, file) = if (i == 0) {
-                                    // 先頭は上書き
-                                    replacingItem.name to metaDb.fileOf(replacingItem)
-                                } else {
-                                    val pos = files[r.outputFile]
-                                        ?: throw IllegalStateException("no position")
-                                    val date = headTime + pos
-                                    val file = metaDb.createVideoFile(Date(date))
-                                    file.name to file
+                            fun outputOf(index: Int) = (result.results[index].outputFile as AndroidFile).utFile as UtJavaFile
+                            fun chaptersOf(index: Int): List<IChapter> {
+                                val soughtMap = result.results[index].soughtMap ?: throw IllegalStateException("no sought map")
+                                return editorModel.chapterEditorHandler.correctChapterList(soughtMap)
+                            }
+                            // 元のファイルを上書きするとやり直せないので、２つ目以降を先に追加し、先頭は最後に上書きする。
+                            // 途中で失敗したら、追加したファイルを削除して、分割前の状態に戻す。
+                            val added = mutableListOf<String>()
+                            val firstItem = try {
+                                for (i in 1 until count) {
+                                    val pos = files[result.results[i].outputFile] ?: throw IllegalStateException("no position")
+                                    added += addVideoFileAt(pos, headTime, outputOf(i), chaptersOf(i))
                                 }
-                                safeOverwrite(output.path, file)
-                                val soughtMap =
-                                    r.soughtMap ?: throw IllegalStateException("no sought map")
-                                val newChapterList =
-                                    editorModel.chapterEditorHandler.correctChapterList(soughtMap)
-
-                                if (firstItem == null) {
-                                    // 先頭アイテムはリプレース
-                                    firstItem = metaDb.updateFile(replacingItem, newChapterList)
-                                } else {
-                                    val newItem = metaDb.register(name)!!
-                                    metaDb.setChaptersFor(newItem, newChapterList)
+                                val chapters = chaptersOf(0)
+                                overwriteOrThrow(outputOf(0).path, metaDb.fileOf(replacingItem))
+                                added.clear()   // 元のファイルを上書きしたら、もう戻さない
+                                metaDb.updateFile(replacingItem, chapters)
+                            } catch(e: Throwable) {
+                                for (name in added) {
+                                    metaDb.itemExOf(name)?.let { metaDb.deleteFile(it) }
                                 }
+                                throw e
                             }
                             // onPause で、saveChapterされないようダーティフラグをクリアしておく
                             clearDirty()
                             // 先頭itemを選択した状態でエディタを終了
                             finishEditing.value = firstItem
                         }
+                    } catch(e: CancellationException) {
+                        throw e
                     } catch(e: Throwable) {
-                        logger.error(e)
+                        showSaveError(e)
                     } finally {
                         for (f in files.keys) {
                             f.safeDelete()
@@ -489,8 +493,16 @@ class EditorActivity : UtMortalActivity() {
         private fun onSnapshot(pos:Long, bitmap: RefBitmap) {
             val source = (playerModel.currentSource.value as? VideoSource)?.item ?: return
 //            if(!source.cloud.isFileInLocal) return
+            // bitmap は誰も参照を保持していないことがあるので、保存が終わるまで参照を保持する
+            bitmap.addRef()
             CoroutineScope(Dispatchers.IO).launch {
-                PlayerActivity.PlayerViewModel.saveSnapshot(metaDb, source.data, pos, bitmap)
+                try {
+                    PlayerActivity.PlayerViewModel.saveSnapshot(metaDb, source.data, pos, bitmap)
+                } catch (e: Throwable) {
+                    logger.error(e)
+                } finally {
+                    bitmap.release()
+                }
             }
         }
 
@@ -544,87 +556,40 @@ class EditorActivity : UtMortalActivity() {
         }
     }
 
-    override val logger = EditorActivity.logger
-    private val binder = Binder()
     private val viewModel by viewModels<EditorViewModel>()
-    private lateinit var controls: ActivityEditorBinding
-
-    // Scale/Scroll
-    private lateinit var gestureManager: UtScaleGestureManager
-    private val compatBackKeyDispatcher = CompatBackKeyDispatcher()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         logger.debug()
-        Settings.Design.applyToActivity(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
-        controls = ActivityEditorBinding.inflate(layoutInflater)
-        setContentView(controls.root)
-        setupWindowInsetsListener(controls.editor, UtDialogConfig.SystemZone.SYSTEM_BARS) // cutout はあえて除けない
-        hideActionBar()
-        hideStatusBar()
-
-        binder.owner(this)
-
-        viewModel.viewModelScope.launch {
-            val name = intent.extras?.getString(KEY_FILE_NAME)
-            if (name==null || !viewModel.loadEditingParams(name)) {
-                UtImmortalTask.launchTask("cannotStartEditingTask") { setResultAndFinish(updated=false) }
-                return@launch
-            }
-
-            binder
-                .visibilityBinding(controls.safeGuard, viewModel.blocking, hiddenMode = VisibilityBinding.HiddenMode.HideByGone)
-                .observe(viewModel.editorModel.cropHandler.isCroppingNow) {
-                    if (it) {
-                        gestureManager.agent.resetScrollAndScale()
-                    }
-                    enableGestureManager(!it)
-                }
-                .observe(viewModel.finishEditing) { item->
-                    if (item!=null) {
-                        UtImmortalTask.launchTask("finishEditingTask") {
-                            setResultAndFinish( updated=true, item)
-                        }
-                    }
-                }
-
-            controls.editorPlayerView.bindViewModel(viewModel.editorModel, binder)
-        }
-
         window.addFlags(
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON  // スリープしない
               or WindowManager.LayoutParams.FLAG_SECURE)         // タスクマネージャに表示させない、キャプチャー禁止
+        window.hideSystemBars()
 
-
-        gestureManager = UtScaleGestureManager(this.applicationContext, enableDoubleTap = true, controls.editorPlayerView.manipulationTarget, minScale = 1f)
-            .setup(this) {
-                onTap {
-                    viewModel.editorModel.playerModel.togglePlay()
-                }
-                onDoubleTap {
-                    gestureManager.agent.resetScrollAndScale()
-                }
-                onLongTap {
-                    window.setSecureMode()
-                }
+        setContent {
+            AppScreen {
+                BackHandler { setResultAndFinish(updated = false) }
+                EditorScreen(viewModel) { window.setSecureMode() }
             }
+        }
 
-        compatBackKeyDispatcher.register(this) {
-            UtImmortalTask.launchTask("backKeyTask") {
-                setResultAndFinish(updated = false)
-            }
+        viewModel.load(intent.extras?.getString(KEY_FILE_NAME))
+        lifecycleScope.launch {
+            viewModel.loadingState.first { it == EditorViewModel.LoadingState.FAILED }
+            setResultAndFinish(updated = false)
+        }
+        lifecycleScope.launch {
+            val item = viewModel.finishEditing.filterNotNull().first()
+            setResultAndFinish(updated = true, item)
         }
     }
 
-    private fun enableGestureManager(sw:Boolean) {
-        val view = gestureManager.manipulationTarget.parentView
-        if (sw) {
-            gestureManager.gestureInterpreter.attachView(view)
-        } else {
-            gestureManager.gestureInterpreter.detachView(view)
-        }
+    private fun setResultAndFinish(updated:Boolean, item:ItemEx?=null) {
+        setResult(if(updated) RESULT_OK else RESULT_CANCELED, Intent().apply {
+            putExtra(KEY_FILE_NAME, (item?:viewModel.targetItem)?.name ?: this@EditorActivity.intent.extras?.getString(KEY_FILE_NAME) ?: "")
+        })
+        finish()
     }
 
     private fun formatTime(time:Long, duration:Long) : String {
@@ -700,9 +665,7 @@ class EditorActivity : UtMortalActivity() {
                     }
                 } else {
                     logger.error("Incorrect Password")
-                    UtImmortalTask.launchTask("incorrectPasswordTask") {
-                        setResultAndFinish(updated = false)
-                    }
+                    setResultAndFinish(updated = false)
                 }
                 passwordCanceller = null
             }
@@ -720,35 +683,51 @@ class EditorActivity : UtMortalActivity() {
         super.onDestroy()
     }
 
-    class Broker(activity:FragmentActivity) : UtActivityBroker<String,String?>() {
-        init{
-            register(activity)
-        }
-        class Contract:ActivityResultContract<String,String?>() {
-            override fun createIntent(context: Context, input: String): Intent {
-                return Intent(context.applicationContext, EditorActivity::class.java).apply { putExtra(KEY_FILE_NAME, input) }
-            }
-
-            override fun parseResult(resultCode: Int, intent: Intent?): String? {
-                return if(resultCode == RESULT_OK) intent?.getStringExtra(KEY_FILE_NAME) else null
-            }
+    class Contract:ActivityResultContract<String,String?>() {
+        override fun createIntent(context: Context, input: String): Intent {
+            return Intent(context.applicationContext, EditorActivity::class.java).apply { putExtra(KEY_FILE_NAME, input) }
         }
 
-        override val contract: ActivityResultContract<String, String?>
-            get() = Contract()
+        override fun parseResult(resultCode: Int, intent: Intent?): String? {
+            return if(resultCode == RESULT_OK) intent?.getStringExtra(KEY_FILE_NAME) else null
+        }
     }
 
     companion object {
         const val KEY_FILE_NAME = "video_source"
         val logger = UtLog("Editor", null, this::class.java)
+    }
+}
 
-        private suspend fun IUtImmortalTask.setResultAndFinish(updated:Boolean, item:ItemEx?=null) {
-            (getActivity() as? EditorActivity)?.apply {
-                setResult(if(updated) RESULT_OK else RESULT_CANCELED, Intent().apply {
-                    putExtra(KEY_FILE_NAME, (item?:viewModel.targetItem)?.name ?: intent.extras?.getString(KEY_FILE_NAME) ?: "")
-                })
-                finish()
-            }
+@Composable
+private fun EditorScreen(viewModel: EditorActivity.EditorViewModel, onLongPress: () -> Unit) {
+    val editorModel = viewModel.editorModel
+    val zoomState = rememberEditorZoomState()
+    val cropping by editorModel.cropHandler.isCroppingNow.collectAsState(false)
+    val blocking by viewModel.blocking.collectAsState()
+    val loadingState by viewModel.loadingState.collectAsState()
+    LaunchedEffect(cropping) {
+        // 切り抜きは、全体を表示して行う
+        if (cropping) zoomState.reset()
+    }
+    Box(Modifier.fillMaxSize()) {
+        if (loadingState == EditorActivity.EditorViewModel.LoadingState.READY) {
+            EditorPlayerView(
+                editorModel,
+                Modifier.fillMaxSize().systemBarsPadding(), // カットアウトはあえて除けない
+                zoomState = zoomState,
+                playerBackground = MaterialTheme.colorScheme.surfaceBright,
+                panelBackground = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                panelContentColor = MaterialTheme.colorScheme.tertiary,
+                editorButtonColor = MaterialTheme.colorScheme.tertiary,
+                controlPanelPadding = PaddingValues(start = 15.dp, end = 15.dp, bottom = 10.dp),
+                onTap = { editorModel.playerModel.togglePlay() },
+                onDoubleTap = { zoomState.reset() },
+                onLongPress = { onLongPress() },
+            )
+        }
+        if (blocking || loadingState != EditorActivity.EditorViewModel.LoadingState.READY) {
+            SafeGuard()
         }
     }
 }

@@ -1,95 +1,73 @@
 package io.github.toyota32k.secureCamera.dialog
 
-import android.os.Bundle
-import android.view.View
-import androidx.fragment.app.viewModels
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import io.github.toyota32k.binder.checkBinding
-import io.github.toyota32k.binder.editTextBinding
-import io.github.toyota32k.binder.multiEnableBinding
-import io.github.toyota32k.binder.textBinding
-import io.github.toyota32k.dialog.UtDialogEx
-import io.github.toyota32k.dialog.task.IUtImmortalTask
-import io.github.toyota32k.dialog.task.UtDialogViewModel
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.createViewModel
 import io.github.toyota32k.secureCamera.R
-import io.github.toyota32k.secureCamera.databinding.DialogSlotBinding
+import io.github.toyota32k.secureCamera.compose.LabeledCheckbox
 import io.github.toyota32k.secureCamera.settings.SlotIndex
 import io.github.toyota32k.secureCamera.settings.SlotInfo
 import io.github.toyota32k.secureCamera.settings.SlotSettings
+import io.github.toyota32k.secureCamera.utils.appString
+import io.github.toyota32k.secureCamera.utils.awaitTaskCatching
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 
-class SlotDialog : UtDialogEx() {
-    class SlotDialogViewModel : UtDialogViewModel() {
-
-        val defaultSlotName = MutableStateFlow("")
+class SlotDialog(private val viewModel: SlotDialogViewModel) : TextInputDialog() {
+    class SlotDialogViewModel : ViewModel() {
+        val defaultSlotName = MutableStateFlow(SlotSettings.defaultSlotName)
         val currentSlotIndex = MutableStateFlow(SlotSettings.currentSlotIndex)
-        val isDefaultSlotSelected = MutableStateFlow<Boolean>(SlotSettings.currentSlotIndex == SlotIndex.DEFAULT)
 
-        inner class SlotParams(slotInfo:SlotInfo) {
+        class SlotParams(slotInfo:SlotInfo, @param:StringRes val label:Int, @param:StringRes val hint:Int) {
             val index = slotInfo.index
             val name = MutableStateFlow(slotInfo.slotName?:"")
             val inUse = MutableStateFlow(slotInfo.inUse)
             val sync = MutableStateFlow(slotInfo.sync)
             val secure = MutableStateFlow(slotInfo.secure)
-            val isSelected = MutableStateFlow<Boolean>(SlotSettings.currentSlotIndex == index)
-            init {
-                isSelected.onEach {
-                    if (it) {
-                        currentSlotIndex.value = index
-                    }
-                }.launchIn(viewModelScope)
-            }
         }
         val slotParams = listOf(
-            SlotParams(SlotSettings[SlotIndex.SLOT1]),
-            SlotParams(SlotSettings[SlotIndex.SLOT2]),
-            SlotParams(SlotSettings[SlotIndex.SLOT3]),
-            SlotParams(SlotSettings[SlotIndex.SLOT4]),
+            SlotParams(SlotSettings[SlotIndex.SLOT1], R.string.slot_1_name, R.string.slot_1_name_hint),
+            SlotParams(SlotSettings[SlotIndex.SLOT2], R.string.slot_2_name, R.string.slot_2_name_hint),
+            SlotParams(SlotSettings[SlotIndex.SLOT3], R.string.slot_3_name, R.string.slot_3_name_hint),
+            SlotParams(SlotSettings[SlotIndex.SLOT4], R.string.slot_4_name, R.string.slot_4_name_hint),
         )
-
-        val selection = listOf(
-            isDefaultSlotSelected,
-            slotParams[0].isSelected,
-            slotParams[1].isSelected,
-            slotParams[2].isSelected,
-            slotParams[3].isSelected
-        )
-
-        init {
-            isDefaultSlotSelected.onEach {
-                if (it) {
-                    currentSlotIndex.value = SlotIndex.DEFAULT
-                }
-            }.launchIn(viewModelScope)
-            currentSlotIndex.onEach {
-                isDefaultSlotSelected.value = (it == SlotIndex.DEFAULT)
-                for (i in 0..3) {
-                    slotParams[i].isSelected.value = (it == slotParams[i].index)
-                }
-            }.launchIn(viewModelScope)
-        }
 
         fun save() {
             SlotSettings.defaultSlotName = defaultSlotName.value
-            SlotSettings.setCurrentSlot(currentSlotIndex.value)
-            for (i in 0..3) {
-                val params = slotParams[i]
-                SlotSettings[slotParams[i].index] = SlotSettings[slotParams[i].index].update(
+            for (params in slotParams) {
+                SlotSettings[params.index] = SlotSettings[params.index].update(
                     slotName = params.name.value,
                     inUse = params.inUse.value,
                     sync = params.sync.value,
                     secure = params.secure.value)
             }
+            // currentSlotFlow に編集後の内容が入るよう、各スロットを保存してから切り替える
+            SlotSettings.setCurrentSlot(currentSlotIndex.value)
+            SlotSettings.refreshCurrentSlot()
         }
     }
 
-    override fun preCreateBodyView() {
+    init {
         leftButtonType = ButtonType.CANCEL
         rightButtonType = ButtonType.DONE
         gravityOption = GravityOption.CENTER
@@ -97,53 +75,63 @@ class SlotDialog : UtDialogEx() {
         draggable = true
         heightOption = HeightOption.AUTO_SCROLL
         widthOption = WidthOption.LIMIT(400)
-        title = requireActivity().getString(R.string.slot_dialog_title)
-        enableFocusManagement()
-            .autoRegister()
+        title = appString(R.string.slot_dialog_title)
     }
 
-    private lateinit var controls : DialogSlotBinding
-    private val viewModel: SlotDialogViewModel by viewModels()
+    override suspend fun confirmToCompletePositive(): Boolean {
+        viewModel.save()
+        return true
+    }
 
-    override fun createBodyView(
-        savedInstanceState: Bundle?,
-        inflater: IViewInflater
-    ): View {
-        controls = DialogSlotBinding.inflate(inflater.layoutInflater)
-        val selectRadio = listOf(controls.slot1Name,controls.slot2Name,controls.slot3Name,controls.slot4Name)
-        val nameEdits = listOf(controls.slot1NameInput, controls.slot2NameInput, controls.slot3NameInput, controls.slot4NameInput)
-        val inUseCheckboxes = listOf(controls.slot1InUse, controls.slot2InUse, controls.slot3InUse, controls.slot4InUse)
-        val syncCheckboxes = listOf(controls.slot1Sync, controls.slot2Sync, controls.slot3Sync, controls.slot4Sync)
-        val secureCheckboxes = listOf(controls.slot1Secure, controls.slot2Secure, controls.slot3Secure, controls.slot4Secure)
-
-        binder
-            .owner(this)
-            .editTextBinding(controls.defaultSlotNameInput, viewModel.defaultSlotName)
-            .checkBinding(controls.defaultSlotName, viewModel.isDefaultSlotSelected)
-            .apply {
-                for (i in 1..4) {
-                    val params = viewModel.slotParams[i-1]
-                    editTextBinding(nameEdits[i-1], params.name)
-                    checkBinding(inUseCheckboxes[i-1], params.inUse)
-                    checkBinding(syncCheckboxes[i-1], params.sync)
-                    checkBinding(secureCheckboxes[i-1], params.secure)
-                    checkBinding(selectRadio[i-1], params.isSelected)
-                    multiEnableBinding(arrayOf(nameEdits[i-1], selectRadio[i-1], syncCheckboxes[i-1], secureCheckboxes[i-1]), params.inUse)
+    @Composable
+    override fun Content() {
+        val current by viewModel.currentSlotIndex.collectAsState()
+        val defaultName by viewModel.defaultSlotName.collectAsState()
+        Column(Modifier.fillMaxWidth()) {
+            SlotRadio(stringResource(R.string.default_slot_name), current == SlotIndex.DEFAULT, true, { viewModel.currentSlotIndex.value = SlotIndex.DEFAULT })
+            NameField(defaultName, { viewModel.defaultSlotName.value = it }, stringResource(R.string.default_slot_name_hint), true)
+            viewModel.slotParams.forEach { params ->
+                val name by params.name.collectAsState()
+                val inUse by params.inUse.collectAsState()
+                val sync by params.sync.collectAsState()
+                val secure by params.secure.collectAsState()
+                val label = stringResource(params.label)
+                val inUseLabel = "$label ${stringResource(R.string.slot_in_use)}"
+                Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SlotRadio(label, current == params.index, inUse, { viewModel.currentSlotIndex.value = params.index }, Modifier.weight(1f))
+                    Text(stringResource(R.string.slot_in_use), Modifier.padding(end = 8.dp))
+                    Switch(inUse, { params.inUse.value = it }, Modifier.semantics { contentDescription = inUseLabel })
+                }
+                NameField(name, { params.name.value = it }, stringResource(params.hint), inUse)
+                Row(Modifier.padding(start = 20.dp)) {
+                    LabeledCheckbox(stringResource(R.string.slot_secure), secure, { params.secure.value = it }, enabled = inUse)
+                    LabeledCheckbox(stringResource(R.string.slot_sync), sync, { params.sync.value = it }, Modifier.padding(start = 16.dp), enabled = inUse)
                 }
             }
-        return controls.root
+        }
     }
 
-    override fun onPositive() {
-        viewModel.save()
-        super.onPositive()
+    @Composable
+    private fun SlotRadio(label: String, selected: Boolean, enabled: Boolean, onSelect: () -> Unit, modifier: Modifier = Modifier) {
+        Row(
+            modifier.selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect).heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected, onClick = null, enabled = enabled, modifier = Modifier.padding(horizontal = 8.dp))
+            Text(label, Modifier.padding(end = 8.dp), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+
+    @Composable
+    private fun NameField(value: String, onChange: (String) -> Unit, hint: String, enabled: Boolean) {
+        OutlinedTextField(value, onChange, Modifier.fillMaxWidth().padding(start = 20.dp), enabled = enabled, singleLine = true, placeholder = { Text(hint) })
     }
 
     companion object {
         suspend fun show() {
-            UtImmortalTask.awaitTask("slotDialog") {
-                createViewModel<SlotDialogViewModel>()
-                showDialog(taskName) { SlotDialog() }
+            awaitTaskCatching("slotDialog", Unit) {
+                val vm = createViewModel<SlotDialogViewModel>()
+                showDialog(SlotDialog(vm))
             }
         }
     }

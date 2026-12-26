@@ -2,49 +2,58 @@ package io.github.toyota32k.secureCamera.dialog
 
 import android.Manifest
 import android.os.Build
-import android.os.Bundle
-import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
-import androidx.lifecycle.viewModelScope
-import io.github.toyota32k.binder.BindingMode
-import io.github.toyota32k.binder.VisibilityBinding
-import io.github.toyota32k.binder.checkBinding
-import io.github.toyota32k.binder.combinatorialVisibilityBinding
-import io.github.toyota32k.binder.command.LiteCommand
-import io.github.toyota32k.binder.command.LiteUnitCommand
-import io.github.toyota32k.binder.command.bindCommand
-import io.github.toyota32k.binder.editTextBinding
-import io.github.toyota32k.binder.list.ObservableList
-import io.github.toyota32k.binder.recyclerViewBindingEx
-import io.github.toyota32k.binder.visibilityBinding
 import io.github.toyota32k.boodroid.data.PairingUri
-import io.github.toyota32k.dialog.UtDialogEx
-import io.github.toyota32k.dialog.broker.IUtActivityBrokerStoreProvider
-import io.github.toyota32k.dialog.broker.UtPermissionBroker
-import io.github.toyota32k.dialog.task.IUtImmortalTask
-import io.github.toyota32k.dialog.task.UtDialogViewModel
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.createViewModel
-import io.github.toyota32k.dialog.task.getActivity
-import io.github.toyota32k.dialog.task.getViewModel
-import io.github.toyota32k.dialog.task.withActivity
-import io.github.toyota32k.secureCamera.MainActivity
+import io.github.toyota32k.compose.dialog.UtComposeTaskViewModel
+import io.github.toyota32k.compose.dialog.requestPermission
+import io.github.toyota32k.logger.UtLog
 import io.github.toyota32k.secureCamera.R
 import io.github.toyota32k.secureCamera.SCApplication
 import io.github.toyota32k.secureCamera.client.BooTubeDiscovery
-import io.github.toyota32k.secureCamera.databinding.DialogAddressBinding
-import io.github.toyota32k.secureCamera.databinding.ListItemDiscoveredServerBinding
+import io.github.toyota32k.secureCamera.compose.LabeledCheckbox
 import io.github.toyota32k.secureCamera.settings.SecureArchiveHost
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import io.github.toyota32k.secureCamera.utils.appString
+import io.github.toyota32k.secureCamera.utils.awaitTaskCatching
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.StateFlow
 
-class AddressDialog : UtDialogEx() {
-    class AddressDialogViewModel : UtDialogViewModel() {
+/** SecureArchive のアドレスを入力するダイアログ */
+class AddressDialog(private val viewModel: AddressDialogViewModel) : TextInputDialog() {
+    class AddressDialogViewModel : UtComposeTaskViewModel() {
         var isPrimary:Boolean = true
         val address = MutableStateFlow("")
         val isHttps = MutableStateFlow(false)
@@ -57,9 +66,9 @@ class AddressDialog : UtDialogEx() {
                 }
             }
 
-        fun initialize(host: SecureArchiveHost?, isPrimary: Boolean) {
-            if (null == host) return // initial
+        fun initialize(host: SecureArchiveHost?, isPrimary: Boolean) = apply {
             this.isPrimary = isPrimary
+            if (host == null) return@apply
             if (host.isPairedHost) {
                 pairingHost = host
             } else {
@@ -79,185 +88,138 @@ class AddressDialog : UtDialogEx() {
                 }
             }
 
-//        data class DiscoveredHostInfo(
-//            val serviceName: String,
-//            val fingerprint: String? = null,
-//            val isHttps: Boolean = false,
-//            val hostname: String? = null,
-//        ) {
-//            companion object {
-//                fun fromHostAddressEntity(src: SecureArchiveHost): DiscoveredHostInfo? {
-//                    val serviceName = src.serviceName ?: return null
-//                    return DiscoveredHostInfo(serviceName,src.fingerprint,src.isHttps,src.hostname)
-//                }
-//            }
-//        }
+        /** mDNS の検索中か（ダイアログを閉じるまで続ける） */
+        val discovering = MutableStateFlow(false)
+        private val discovery = BooTubeDiscovery()
+        val discoveredServers: StateFlow<List<BooTubeDiscovery.DiscoveredServer>> get() = discovery.services
 
-//        private var selectedHost: DiscoveredHostInfo? = null
-
-        val discovering = MutableStateFlow<Boolean>(false)
-        val commandDiscover = LiteUnitCommand {
-            // （開始されていなければ）mDNSの検索を開始する
-            UtImmortalTask.launchTask("commandDiscoverTask") {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-                    val permitted = withActivity<MainActivity, Boolean> { activity ->
-                        activity.activityBrokers.permissionBroker.requestPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
-                    }
-                    if (!permitted) {
-                        logger.warn("ACCESS_LOCAL_NETWORK permission denied.")
-                        return@launchTask
-                    }
+        /** （開始されていなければ）mDNSの検索を開始する */
+        fun discover() {
+            launchSubTask {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN && !requestPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)) {
+                    logger.warn("ACCESS_LOCAL_NETWORK permission denied.")
+                    return@launchSubTask
                 }
                 if (!discovering.value) {
                     discovering.value = true
-                    discoveryModel.start(viewModelScope)
+                    discovery.start()
                 }
             }
         }
 
-        class DiscoveryModel {
-//            // mDNS で発見したサーバ由来のメタ情報。手入力に切替えたら null/false にリセットされる。
-//            var serviceName: String? = null
-//            var fingerprint: String? = null
-//            var isHttps: Boolean = false
-//            var hostname: String? = null
-
-            // RecyclerView 用の発見リスト本体
-            val discoveredServers = ObservableList<BooTubeDiscovery.DiscoveredServer>()
-
-            // 「Searching…」の出し分け用 (ObservableList を Flow 化するのは骨が折れるので別管理)
-            val hasDiscoveries = MutableStateFlow(false)
-
-            // BooTubeDiscovery のラッパ。ダイアログ表示中だけ start/stop。
-            private var discovery: BooTubeDiscovery? = null
-
-            fun start(scope: CoroutineScope) {
-                if (discovery != null) return
-                val d = BooTubeDiscovery()
-                discovery = d
-                d.services.onEach { list ->
-                    discoveredServers.replace(list)
-                    hasDiscoveries.value = list.isNotEmpty()
-                }.launchIn(scope)
-                d.start()
-            }
-
-            fun stop() {
-                discovery?.stop()
-                discovery = null
+        fun pairingWithQRCode() {
+            if (!QRCodeDialog.hasCamera(SCApplication.instance)) return
+            launchSubTask {
+                if (requestPermission(Manifest.permission.CAMERA)) {
+                    val tx = QRCodeDialog.show("Pairing", "Scan QR Code on your Boo App") {
+                        it.startsWith("bootube:")
+                    } ?: return@launchSubTask
+                    pairingHost = PairingUri.parse(tx.toUri())?.toHost() ?: return@launchSubTask
+                }
             }
         }
-
-        val discoveryModel = DiscoveryModel()
 
         override fun onCleared() {
+            discovery.stop()
             super.onCleared()
-            discoveryModel.stop()
-        }
-
-
-        companion object {
-//            fun createBy(task:IUtImmortalTask, initialAddress:String):AddressDialogViewModel {
-//                return UtImmortalViewModelHelper.createBy(AddressDialogViewModel::class.java, task).apply {
-//                    address.value = initialAddress
-//                }
-//            }
-//            fun instanceFor(dialog: AddressDialog):AddressDialogViewModel {
-//                return UtImmortalViewModelHelper.instanceFor(AddressDialogViewModel::class.java, dialog)
-//            }
         }
     }
 
-    val viewModel by lazy { getViewModel<AddressDialogViewModel>() }
-    lateinit var controls: DialogAddressBinding
-
-    override fun preCreateBodyView() {
+    init {
         leftButtonType = ButtonType.CANCEL
         rightButtonType = ButtonType.DONE
         gravityOption = GravityOption.CENTER
         widthOption = WidthOption.LIMIT(400)
-        heightOption = HeightOption.COMPACT
-        title = requireActivity().getString(if(viewModel.isPrimary) R.string.secure_archive_address else R.string.secure_archive_2nd_address)
-        enableFocusManagement()
-            .setInitialFocus(R.id.address)
+        heightOption = HeightOption.AUTO_SCROLL
+        title = appString(if(viewModel.isPrimary) R.string.secure_archive_address else R.string.secure_archive_2nd_address)
     }
 
-    override fun createBodyView(savedInstanceState: Bundle?, inflater: IViewInflater): View {
-//        viewModel = ViewModelProvider(requireActivity())[AddressDialogViewModel::class.java]
-        controls = DialogAddressBinding.inflate(inflater.layoutInflater)
-        return controls.root.also { _ ->
-            binder
-                .editTextBinding(controls.address, viewModel.address, BindingMode.TwoWay)
-                .checkBinding(controls.sslCheckbox, viewModel.isHttps, mode= BindingMode.TwoWay)
-                .combinatorialVisibilityBinding(viewModel.discovering) {
-                    inverseGone(controls.discoverBtn)
-                    straightGone(controls.discoverResultLabel)
-                    straightGone(controls.discoverResult)
+    @Composable
+    override fun Content() {
+        val address by viewModel.address.collectAsState()
+        val isHttps by viewModel.isHttps.collectAsState()
+        val discovering by viewModel.discovering.collectAsState()
+        val focusRequester = remember { FocusRequester() }
+        val focusManager = LocalFocusManager.current
+        LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 10.dp)) {
+            Row {
+                IconButton(onClick = viewModel::pairingWithQRCode) {
+                    Icon(painterResource(R.drawable.ic_qr_code), stringResource(R.string.scan_qr_code))
                 }
-                .visibilityBinding(
-                    controls.emptyDiscoveryLabel,
-                    viewModel.discoveryModel.hasDiscoveries.map { !it },
-                    hiddenMode = VisibilityBinding.HiddenMode.HideByGone
-                )
-                .bindCommand(viewModel.commandDiscover, controls.discoverBtn)
-                .bindCommand(LiteUnitCommand(::pairingWithQRCode), controls.scanQrCodeBtn)
-                .recyclerViewBindingEx(controls.discoveredList) {
-                    options(
-                        list = viewModel.discoveryModel.discoveredServers,
-                        inflater = ListItemDiscoveredServerBinding::inflate,
-                        bindView = { itemControls, itemBinder, _, server ->
-                            itemControls.discoveredNameText.text = server.serviceName
-                            // hostname があれば「TOYOTA-PC.local (192.168.0.153:3501)」形式
-                            itemControls.discoveredAddressText.text =
-                                if (!server.hostname.isNullOrEmpty())
-                                    "${server.hostname} (${server.host}:${server.port})"
-                                else
-                                    "${server.host}:${server.port}"
-                            itemControls.httpsBadge.text = if (server.isHttps) "HTTPS" else "HTTP"
-                            itemBinder.reset()
-                            itemBinder.owner(owner)
-                                .bindCommand(
-                                    LiteCommand {
-                                        viewModel.pairingHost = it.toHost()
-                                    },
-                                    itemControls.discoveredItemContainer,
-                                    server,
-                                )
-                        },
-                    )
+                if (!discovering) {
+                    IconButton(onClick = viewModel::discover) {
+                        Icon(painterResource(R.drawable.ic_search), stringResource(R.string.discover_servers))
+                    }
                 }
+            }
+            if (discovering) {
+                DiscoveredServers()
+            }
+            OutlinedTextField(
+                value = address,
+                onValueChange = { viewModel.address.value = it },
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                singleLine = true,
+                label = { Text(stringResource(R.string.address_hint)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                trailingIcon = if (address.isEmpty()) null else {
+                    {
+                        IconButton(onClick = { viewModel.address.value = "" }) {
+                            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_text))
+                        }
+                    }
+                },
+            )
+            LabeledCheckbox(stringResource(R.string.use_https), isHttps, { viewModel.isHttps.value = it })
         }
     }
 
-//    override fun onPositive() {
-//        viewModel.save()
-//        super.onPositive()
-//    }
-
-    fun pairingWithQRCode() {
-        if (!QRCodeDialog.hasCamera(context)) return
-        val broker = (requireActivity() as? IUtActivityBrokerStoreProvider)?.activityBrokers?.broker<UtPermissionBroker>() ?: return
-        CoroutineScope(Dispatchers.Main).launch {
-            if(broker.requestPermission(Manifest.permission.CAMERA)) {
-                val tx = QRCodeDialog.show("Pairing", "Scan QR Code on your Boo App") {
-                    it.startsWith("bootube:")
-                } ?: return@launch
-                logger.debug { tx }
-                val pairing = PairingUri.parse(tx.toUri()) ?: return@launch
-                logger.debug { pairing.toString() }
-                viewModel.pairingHost = pairing.toHost()
+    @Composable
+    private fun DiscoveredServers() {
+        val servers by viewModel.discoveredServers.collectAsState()
+        Text(stringResource(R.string.discovered_servers_label), Modifier.padding(top = 4.dp), fontWeight = FontWeight.Bold)
+        Box(Modifier.fillMaxWidth().heightIn(min = 60.dp, max = 160.dp), contentAlignment = Alignment.Center) {
+            if (servers.isEmpty()) {
+                Text(stringResource(R.string.no_servers_discovered), Modifier.padding(8.dp))
+            }
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                servers.forEach { server ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { viewModel.pairingHost = server.toHost() }.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(server.serviceName, fontWeight = FontWeight.Bold)
+                            val endpoint = "${server.host}:${server.port}"
+                            // hostname があれば「TOYOTA-PC.local (192.168.0.153:3501)」形式
+                            Text(if (server.hostname.isNullOrEmpty()) endpoint else "${server.hostname} ($endpoint)", fontSize = 12.sp)
+                        }
+                        Text(
+                            if (server.isHttps) "HTTPS" else "HTTP",
+                            Modifier.background(MaterialTheme.colorScheme.primary).padding(horizontal = 6.dp, vertical = 2.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
             }
         }
     }
 
+    data class Result(val status:Boolean, val host: SecureArchiveHost?)
+
     companion object {
-        data class Result(val status:Boolean, val host: SecureArchiveHost?)
+        private val logger = UtLog("Address", null, AddressDialog::class.java)
+
+        /** @return 入力結果（host が null なら、登録を消す）。キャンセルされたら null */
         suspend fun show(initialHost: SecureArchiveHost?, isPrimary:Boolean): Result? {
-            return UtImmortalTask.awaitTaskResult("editAddress") {
-                val vm = createViewModel<AddressDialogViewModel> { initialize(initialHost, isPrimary) }
-                if(showDialog(taskName) { AddressDialog() }.status.positive) {
-                    Result(true,vm.result)
-                } else null
+            return awaitTaskCatching("editAddress", null) {
+                val vm = createViewModel<AddressDialogViewModel>().initialize(initialHost, isPrimary)
+                if (showDialog(AddressDialog(vm)).status.positive) Result(true, vm.result) else null
             }
         }
     }

@@ -1,162 +1,197 @@
 package io.github.toyota32k.secureCamera
 
-import android.Manifest
-import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
-import android.view.View
-import android.widget.PopupMenu
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
-import io.github.toyota32k.binder.Binder
-import io.github.toyota32k.binder.BoolConvert
-import io.github.toyota32k.binder.command.LiteUnitCommand
-import io.github.toyota32k.binder.command.bindCommand
-import io.github.toyota32k.binder.longClickBinding
-import io.github.toyota32k.binder.multiEnableBinding
-import io.github.toyota32k.binder.textBinding
-import io.github.toyota32k.dialog.broker.IUtActivityBrokerStoreProvider
-import io.github.toyota32k.dialog.broker.UtActivityBrokerStore
-import io.github.toyota32k.dialog.broker.UtPermissionBroker
-import io.github.toyota32k.dialog.broker.pickers.UtCreateFilePicker
-import io.github.toyota32k.dialog.mortal.UtMortalActivity
-import io.github.toyota32k.lib.themes.ColorVariationDialog
+import androidx.lifecycle.viewModelScope
 import io.github.toyota32k.logger.UtLog
-import io.github.toyota32k.secureCamera.databinding.ActivityMainBinding
+import io.github.toyota32k.secureCamera.compose.AppColors
+import io.github.toyota32k.secureCamera.compose.AppScreen
+import io.github.toyota32k.secureCamera.compose.SelectorBar
 import io.github.toyota32k.secureCamera.dialog.BulseDialog
+import io.github.toyota32k.secureCamera.dialog.ColorVariationDialog
 import io.github.toyota32k.secureCamera.dialog.PasswordDialog
 import io.github.toyota32k.secureCamera.dialog.SettingDialog
 import io.github.toyota32k.secureCamera.dialog.SlotDialog
-import io.github.toyota32k.secureCamera.settings.Settings
 import io.github.toyota32k.secureCamera.settings.SlotSettings
 import io.github.toyota32k.secureCamera.utils.PackageUtil
-import io.github.toyota32k.utils.android.hideActionBar
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlin.reflect.KClass
 
-class MainActivity : UtMortalActivity(), IUtActivityBrokerStoreProvider {
-    override val activityBrokers = UtActivityBrokerStore(this, UtPermissionBroker())
-    override val logger = UtLog("MAIN")
+class MainActivity : ComponentActivity() {
+    companion object {
+        val logger = UtLog("MAIN")
+    }
 
     class MainViewModel : ViewModel() {
-        val busy = MutableStateFlow<Boolean>(false)
-    }
+        val busy = MutableStateFlow(false)
+        /** 開く画面（ダイアログの表示中に回転しても失われないよう、Activity が受け取るまで保持する） */
+        val nextActivity = MutableStateFlow<KClass<out Activity>?>(null)
 
-    private val binder = Binder()
-    private val viewModel by viewModels<MainViewModel>()
-    private lateinit var controls: ActivityMainBinding
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-//        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
-        Settings.Design.applyToActivity(this)
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-
-//        setTheme(R.style.Theme_TryCamera_M3_DynamicColor)
-//        setTheme(R.style.Theme_TryCamera_M3_Cherry_NoActionBar)
-
-        controls = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(controls.root)
-
-        setupWindowInsetsListener(controls.root)
-
-        @SuppressLint("SetTextI18n")
-        controls.appName.text = "${PackageUtil.appName(this)} v${PackageUtil.getVersion(this)} ${if(BuildConfig.DEBUG) "(d)" else ""}"
-
-        hideActionBar()
-        binder.owner(this)
-            .bindCommand(LiteUnitCommand(::startCamera), controls.cameraButton )
-            .bindCommand(LiteUnitCommand(::startPlayer), controls.playerButton )
-            .bindCommand(LiteUnitCommand(::startServer), controls.serverButton )
-            .bindCommand(LiteUnitCommand(::setting), controls.settingsButton)
-            .longClickBinding(controls.settingsButton, this::settingMenu)
-            .bindCommand(LiteUnitCommand(::setupSlots), controls.slotButton)
-            .multiEnableBinding(arrayOf(controls.slotButton, controls.cameraButton, controls.playerButton, controls.serverButton, controls.settingsButton), viewModel.busy, boolConvert = BoolConvert.Inverse)
-            .textBinding(controls.slotName, SlotSettings.currentSlotFlow.map { it.safeSlotName })
-    }
-
-    private fun setupSlots() {
-        viewModel.busy.value = true
-        lifecycleScope.launch {
-            try {
-                SlotDialog.show()
-            } finally {
-                viewModel.busy.value = false
+        /** 処理（ダイアログの表示）が終わるまで、ボタンを無効にする */
+        fun runBusy(action: suspend () -> Unit) {
+            busy.value = true
+            viewModelScope.launch {
+                try {
+                    action()
+                } catch (e: Throwable) {
+                    logger.error(e)
+                } finally {
+                    busy.value = false
+                }
             }
         }
-    }
 
-    private fun startCamera() {
-        startActivity(Intent(this, CameraActivity::class.java))
-    }
+        fun setupSlots() = runBusy { SlotDialog.show() }
 
-    private var passwordCanceller: PasswordDialog.IPasswordCanceller? = null
-    private fun startPlayer() {
-        viewModel.busy.value = true
-        lifecycleScope.launch {
-            passwordCanceller?.cancel()
-            passwordCanceller = PasswordDialog.createCanceller()
-            if(PasswordDialog.checkPassword("Player", canceller=null, slot = SlotSettings.currentSlotIndex)) {
-                startActivity(Intent(this@MainActivity, PlayerActivity::class.java))
+        fun startCamera() {
+            nextActivity.value = CameraActivity::class
+        }
+
+        fun startPlayer() = runBusy {
+            if (PasswordDialog.checkPassword("Player", canceller=null, slot = SlotSettings.currentSlotIndex)) {
+                nextActivity.value = PlayerActivity::class
             } else {
                 logger.error("Incorrect Password")
             }
-            viewModel.busy.value = false
         }
+
+        fun startServer() = runBusy {
+            if (PasswordDialog.checkPassword("Server", canceller=null)) {
+                nextActivity.value = ServerActivity::class
+            }
+        }
+
+        fun setting() = runBusy { SettingDialog.show() }
+        fun colorVariation() = runBusy { ColorVariationDialog.show() }
+        fun bulse() = runBusy { BulseDialog.bulse() }
     }
 
-    private fun startServer() {
-        viewModel.busy.value = true
-        lifecycleScope.launch {
-            if(PasswordDialog.checkPassword("Server", canceller=null)) {
-                startActivity(Intent(this@MainActivity, ServerActivity::class.java))
-            }
-            viewModel.busy.value = false
+    private val viewModel by viewModels<MainViewModel>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            AppScreen { MainScreen(viewModel) }
+        }
+        viewModel.nextActivity.filterNotNull().onEach {
+            viewModel.nextActivity.value = null
+            startActivity(Intent(this, it.java))
+        }.launchIn(lifecycleScope)
+    }
+}
+
+@Composable
+private fun MainScreen(viewModel: MainActivity.MainViewModel) {
+    val context = LocalContext.current
+    val busy by viewModel.busy.collectAsState()
+    val slot by SlotSettings.currentSlotFlow.collectAsState()
+    var showMenu by remember { mutableStateOf(false) }
+    val enabled = !busy && !showMenu
+    val buttonModifier = Modifier.padding(top = 10.dp).width(200.dp)
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            "${PackageUtil.appName(context)} v${PackageUtil.getVersion(context)} ${if (BuildConfig.DEBUG) "(d)" else ""}",
+            fontSize = 20.sp, fontWeight = FontWeight.Bold,
+        )
+        SelectorBar(
+            slot.safeSlotName, stringResource(R.string.slot_dialog_title), viewModel::setupSlots,
+            Modifier.padding(vertical = 10.dp).width(200.dp), Modifier.weight(1f), 18.sp, enabled,
+        )
+        Button(viewModel::startCamera, buttonModifier, enabled) { Text(stringResource(R.string.camera)) }
+        Button(viewModel::startPlayer, buttonModifier, enabled) { Text(stringResource(R.string.player)) }
+        Button(viewModel::startServer, buttonModifier.padding(top = 10.dp), enabled) { Text(stringResource(R.string.server)) }
+        Box {
+            LongPressButton(stringResource(R.string.settings), viewModel::setting, { showMenu = true }, buttonModifier, enabled)
+            SettingMenu(showMenu, { showMenu = false }, viewModel)
         }
     }
+}
 
-    private fun setting() {
-        viewModel.busy.value = true
-        lifecycleScope.launch {
-            SettingDialog.show()
-            viewModel.busy.value = false
+/** 長押しに対応したボタン（見た目は Button と同じ） */
+@Composable
+private fun LongPressButton(label: String, onClick: () -> Unit, onLongPress: () -> Unit, modifier: Modifier, enabled: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .height(40.dp)
+            .clip(CircleShape)
+            .background(if (enabled) colors.primary else colors.onSurface.copy(alpha = 0.1f))
+            .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick, onLongClick = onLongPress),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = if (enabled) colors.onPrimary else colors.onSurface.copy(alpha = 0.38f), style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun SettingMenu(expanded: Boolean, onDismiss: () -> Unit, viewModel: MainActivity.MainViewModel) {
+    var dangerous by remember(expanded) { mutableStateOf(false) }
+    DropdownMenu(expanded, onDismiss) {
+        if (!dangerous) {
+            MenuItem(R.string.system_settings, R.drawable.ic_setting) { onDismiss(); viewModel.setting() }
+            MenuItem(R.string.color_settings, R.drawable.ic_palette) { onDismiss(); viewModel.colorVariation() }
+            MenuItem(R.string.dangerous_settings, R.drawable.ic_radiation, Color.Unspecified) { dangerous = true }
+        } else {
+            MenuItem(R.string.bulse, R.drawable.ic_skull, AppColors.skull) { onDismiss(); viewModel.bulse() }
         }
     }
+}
 
-    private fun settingMenu(anchor: View):Boolean {
-        viewModel.busy.value = true
-        val selection = MutableStateFlow<Int?>(null)
-        PopupMenu(this, anchor).apply {
-            setOnMenuItemClickListener {
-                if (it.itemId != R.id.dangerous) {
-                    selection.value = it.itemId
-                    true
-                } else false
-            }
-            setOnDismissListener {
-                selection.value = -1
-            }
-            inflate(R.menu.menu_setting)
-        }.show()
-        lifecycleScope.launch {
-            val sel = selection.first { it != null }
-            when(sel) {
-                R.id.settings -> SettingDialog.show()
-                R.id.colors -> colorVariation()
-                R.id.bulse -> BulseDialog.bulse()
-                else -> {}
-            }
-            viewModel.busy.value = false
-        }
-        return true
-    }
-
-    private fun colorVariation() {
-        ColorVariationDialog.show(Settings.Design)
-    }
+@Composable
+private fun MenuItem(@StringRes label: Int, @DrawableRes icon: Int, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) {
+    DropdownMenuItem({ Text(stringResource(label)) }, onClick, leadingIcon = { Icon(painterResource(icon), null, tint = tint) })
 }

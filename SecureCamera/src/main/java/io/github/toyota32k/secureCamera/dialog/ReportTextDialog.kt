@@ -1,64 +1,42 @@
 package io.github.toyota32k.secureCamera.dialog
 
-import android.os.Bundle
-import android.view.View
-import io.github.toyota32k.binder.textBinding
-import io.github.toyota32k.binder.visibilityBinding
-import io.github.toyota32k.dialog.UtDialogEx
-import io.github.toyota32k.dialog.task.UtDialogViewModel
-import io.github.toyota32k.dialog.task.UtImmortalTask
-import io.github.toyota32k.dialog.task.createViewModel
-import io.github.toyota32k.dialog.task.getViewModel
-import io.github.toyota32k.secureCamera.databinding.DialogReportTextBinding
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import io.github.toyota32k.compose.dialog.UtComposeDialog
+import io.github.toyota32k.compose.dialog.UtComposeTask
 
-class ReportTextDialog : UtDialogEx() {
-    class MultilineTextViewModel : UtDialogViewModel() {
-        val label = MutableStateFlow("")
-        val message = MutableStateFlow("")
-//        companion object {
-//            fun create(taskName:String): MultilineTextViewModel {
-//                return UtImmortalTaskManager.taskOf(taskName)?.task?.createViewModel() ?: throw IllegalStateException("no task")
-//            }
-//
-//            fun instanceFor(dlg:ReportTextDialog): MultilineTextViewModel {
-//                return ViewModelProvider(dlg.immortalTaskContext, ViewModelProvider.NewInstanceFactory())[MultilineTextViewModel::class.java]
-//            }
-//        }
-    }
-
-    private val viewModel by lazy { getViewModel<MultilineTextViewModel>() }
-    private lateinit var controls: DialogReportTextBinding
-
-    override fun preCreateBodyView() {
+/** 長いテキストを表示するダイアログ */
+class ReportTextDialog(private val label: String, private val message: String) : UtComposeDialog() {
+    init {
         gravityOption = GravityOption.CENTER
         widthOption = WidthOption.FULL
         heightOption = HeightOption.FULL
         rightButtonType = ButtonType.CLOSE
         noHeader = true
     }
-    override fun createBodyView(savedInstanceState: Bundle?, inflater: IViewInflater): View {
-        controls = DialogReportTextBinding.inflate(inflater.layoutInflater)
-        return controls.root.also {_->
-            binder
-                .textBinding(controls.label, viewModel.label)
-                .textBinding(controls.message, viewModel.message)
-                .visibilityBinding(controls.label, viewModel.label.map { it.isNotBlank()})
+
+    @Composable
+    override fun Content() {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp)) {
+            if (label.isNotBlank()) {
+                Text(label, Modifier.padding(bottom = 10.dp))
+            }
+            Text(message)
         }
     }
 
     companion object {
         fun show(label:String, message:String) {
-            UtImmortalTask.launchTask(ReportTextDialog::class.java.name) {
-                createViewModel<MultilineTextViewModel> {
-                    this.label.value = label
-                    this.message.value = message
-                }
-                showDialog(taskName) { ReportTextDialog() }
-                true
+            UtComposeTask.launch(ReportTextDialog::class.java.name) {
+                showDialog(ReportTextDialog(label, message))
             }
         }
     }
-
 }
